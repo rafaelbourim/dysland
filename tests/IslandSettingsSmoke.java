@@ -24,7 +24,7 @@ public class IslandSettingsSmoke {
     return null;
   }
   @Test public void startsSettingsWithoutLauncher(){MainActivity a=open("w540dp-h864dp-port",720,1152);
-      Assert.assertNotNull(find(a.getWindow().getDecorView(),"Ilha Luma"));
+      Assert.assertNotNull(find(a.getWindow().getDecorView(),"Dysland"));
       Assert.assertNotNull(find(a.getWindow().getDecorView(),"Ativar ilha"));
       Assert.assertNull(find(a.getWindow().getDecorView(),"Tornar tela inicial padrão"));
       Assert.assertFalse(IslandService.isRunning());

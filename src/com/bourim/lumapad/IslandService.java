@@ -199,15 +199,15 @@ public final class IslandService extends Service {
         if (running) return START_STICKY;
         try {
             NotificationManager nm = getSystemService(NotificationManager.class);
-            NotificationChannel ch = new NotificationChannel(CHANNEL, "Ilha Luma", NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel ch = new NotificationChannel(CHANNEL, "Dysland", NotificationManager.IMPORTANCE_LOW);
             ch.setShowBadge(false);
             nm.createNotificationChannel(ch);
             PendingIntent stop = PendingIntent.getService(this, NOTICE,
                     new Intent(this, IslandService.class).setAction(STOP),
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification notification = new Notification.Builder(this, CHANNEL)
-                    .setSmallIcon(android.R.drawable.ic_dialog_info)
-                    .setContentTitle("Ilha Luma ativa")
+                    .setSmallIcon(iconId("dysland_mono"))
+                    .setContentTitle("Dysland ativo")
                     .setContentText("Use Desativar para retirar a ilha da tela.")
                     .setOngoing(true).setVisibility(Notification.VISIBILITY_SECRET)
                     .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null,
@@ -741,8 +741,8 @@ public final class IslandService extends Service {
         summary.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         tinyArt=art(28);tinyArt.setVisibility(View.GONE);
         compact=new LinearLayout(this);compact.setGravity(Gravity.CENTER_VERTICAL);compact.setPadding(dp(3),0,dp(3),0);
-        compact.setContentDescription("Ilha Luma. Toque ou segure para abrir.");
-        compact.setFocusable(true);compact.setTooltipText("Toque ou segure para abrir a Ilha Luma");
+        compact.setContentDescription("Ilha do Dysland. Toque ou segure para abrir.");
+        compact.setFocusable(true);compact.setTooltipText("Toque ou segure para abrir a Ilha do Dysland");
         compact.addView(tinyArt,new LinearLayout.LayoutParams(dp(28),dp(28)));
         LinearLayout.LayoutParams titleLp=new LinearLayout.LayoutParams(0,dp(46),1);titleLp.leftMargin=dp(8);
         compact.addView(summary,titleLp);

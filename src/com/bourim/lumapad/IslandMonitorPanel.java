@@ -18,7 +18,7 @@ final class IslandMonitorPanel extends LinearLayout {
         super(c);hooks=h;setOrientation(VERTICAL);setPadding(dp(7),dp(3),dp(7),dp(6));
         pairing=c.getSharedPreferences("monitor_pair_v1",Context.MODE_PRIVATE);
         LinearLayout header=new LinearLayout(c);header.setGravity(Gravity.CENTER_VERTICAL);
-        name=label("Monitor do Luma",15);name.setTypeface(Typeface.create("sans-serif-medium",0));
+        name=label("Monitor do PC",15);name.setTypeface(Typeface.create("sans-serif-medium",0));
         header.addView(name,new LinearLayout.LayoutParams(0,dp(40),1));
         back=label("‹",24);back.setGravity(Gravity.CENTER);back.setContentDescription("Voltar ao player");
         back.setFocusable(true);back.setOnClickListener(v->hooks.back());header.addView(back,new LinearLayout.LayoutParams(dp(44),dp(40)));addView(header);

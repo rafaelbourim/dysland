@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams fit=new FrameLayout.LayoutParams(width>=590?dp(550):-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
         center.addView(pane,fit);pane.setPadding(dp(23),dp(28),dp(23),dp(28));
         TextView brand=text("◈   LUMA PAD",12,0xffb6d7e6);brand.setLetterSpacing(.17f);add(brand,0);
-        TextView title=text("Ilha Luma",40,WHITE);title.setTypeface(Typeface.create("sans-serif-light",0));add(title,5);
+        TextView title=text("Dysland",40,WHITE);title.setTypeface(Typeface.create("sans-serif-light",0));add(title,5);
         state=text("",14,MUTED);add(state,3);
 
         FrameLayout stage=new FrameLayout(this);stage.setMinimumHeight(dp(124));stage.setBackground(surface(0xff122534,0xff0b1723,23,0xff355164));add(stage,18);
@@ -128,7 +128,7 @@ public class MainActivity extends Activity {
     void autoLyrics(){
         final boolean on=AutoLyrics.isEnabled(this);
         new AlertDialog.Builder(this).setTitle("Letras automáticas")
-          .setMessage(on?"O Luma Pad usa o LRCLIB para buscar letras sincronizadas.":"Ao ativar, o Luma Pad envia título, artista, álbum e duração da faixa ao LRCLIB, quando você expande a ilha. Não envia áudio nem dados de conta. Se não achar uma letra sincronizada, não mostra aviso.")
+          .setMessage(on?"O Dysland usa o LRCLIB para buscar letras sincronizadas.":"Ao ativar, o Luma Pad envia título, artista, álbum e duração da faixa ao LRCLIB, quando você expande a ilha. Não envia áudio nem dados de conta. Se não achar uma letra sincronizada, não mostra aviso.")
           .setNegativeButton("Cancelar",null)
           .setPositiveButton(on?"Desativar":"Ativar",(d,b)->AutoLyrics.setEnabled(this,!on)).show();
     }
