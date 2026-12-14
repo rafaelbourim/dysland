@@ -20,3 +20,4 @@ As versões anteriores foram recuperadas do desenvolvimento local. Cada etiqueta
 | 0.4.0 | Busca de letras reconhece mais edições da faixa |
 | 0.4.1 | Versos longos quebram sem reticências |
 | 0.4.2 | Ilha mais larga com altura fixa |
+| 0.4.3 | Trajetória contínua entre versos |

@@ -190,30 +190,58 @@ public class LyricVisualSmoke {
         Assert.assertEquals(full,media.getWidth());
     }
 
-    @Test public void restsSharpAndCrossfadesWithoutLossOfBothActiveLines(){
-        rows(new String[]{"Antes","Agora","Depois"},1000);
-        end("lyricColumnMotion");end("lyricPresence");
-        TextView active=ReflectionHelpers.getField(service,"lyrics");
+    private float center(TextView v){return (v.getTop()+v.getBottom())*.5f+v.getTranslationY();}
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test public void matchingVerseMovesFromItsExactOldPositionForwardAndBack(){
+        rows(new String[]{"Antes","Agora","Depois com um verso mais longo que muda de altura ao ganhar destaque"},1000);
+        end("lyricColumnMotion");end("lyricPresence");layout(386);
         TextView previous=ReflectionHelpers.getField(service,"lyricPrevious");
-        TextView outbound=ReflectionHelpers.getField(service,"lyricOutgoing");
-        Assert.assertEquals(0f,active.getTranslationX(),0f);
-        Assert.assertEquals(Math.round(6*density),previous.getTranslationX(),0f);
-        Assert.assertEquals(1f,active.getAlpha(),0f);
-        Assert.assertTrue(previous.getAlpha()<1);
-        rows(new String[]{"Agora","Depois","Final"},2000);
+        TextView active=ReflectionHelpers.getField(service,"lyrics");
+        TextView next=ReflectionHelpers.getField(service,"lyricNext");
+        float oldCurrent=center(active), oldNext=center(next);
+        String nextVerse=next.getText().toString();
+        rows(new String[]{"Agora",nextVerse,"Final"},2000);
         ValueAnimator motion=anim("lyricMotion");
         Assert.assertNotNull(motion);
-        for(int ms:new int[]{0,50,110,190,290}){
-            motion.setCurrentPlayTime(ms);
-            Assert.assertEquals(1f,active.getAlpha()+outbound.getAlpha(),.002f);
-        }
+        motion.setCurrentPlayTime(0);layout(386);
+        Assert.assertEquals(oldNext,center(active),.01f);
+        Assert.assertEquals(oldCurrent,center(previous),.01f);
+        float first=center(active);
+        motion.setCurrentPlayTime(78);float mid=center(active);
+        motion.setCurrentPlayTime(165);float late=center(active);
+        Assert.assertTrue(first>mid&&mid>late);
+        Assert.assertTrue(ReflectionHelpers.<Float>getField(active,"ry")>0f);
         motion.end();
-        Assert.assertEquals(View.INVISIBLE,outbound.getVisibility());
         Assert.assertEquals(0f,active.getTranslationY(),0f);
-        Assert.assertEquals(1f,active.getAlpha(),0f);
-        Assert.assertEquals(0f,LyricMotionStyle.incomingBlurY(1),0f);
-        Assert.assertTrue(LyricMotionStyle.incomingBlurY(0)>=9f);
-        Assert.assertTrue(LyricMotionStyle.SECONDARY_BLUR_Y>.5f);
+        Assert.assertEquals(0f,ReflectionHelpers.<Float>getField(active,"ry"),.01f);
+        Assert.assertTrue(ReflectionHelpers.<Float>getField(previous,"ry")>density);
+        float settledLeft=center(previous);
+        rows(new String[]{"Antes","Agora",nextVerse},1000);
+        motion=anim("lyricMotion");motion.setCurrentPlayTime(0);layout(386);
+        Assert.assertEquals(settledLeft,center(active),.01f);
+        motion.setCurrentPlayTime(78);mid=center(active);
+        motion.setCurrentPlayTime(165);late=center(active);
+        Assert.assertTrue(settledLeft<mid&&mid<late);
+        motion.end();Assert.assertEquals(0f,active.getTranslationY(),0f);
+    }
+
+    @Test public void wordsDoNotShiftTheLayoutWhileTheCapsuleOpens(){
+        ReflectionHelpers.callInstanceMethod(service,"toggleExpanded");end("morph");
+        ReflectionHelpers.callInstanceMethod(service,"toggleExpanded");
+        Assert.assertTrue(ReflectionHelpers.<Boolean>getField(service,"openingShell"));
+        ValueAnimator expansion=anim("morph");
+        for(int ms:new int[]{25,140,280,390}){
+            expansion.setCurrentPlayTime(ms);
+            rows(new String[]{"Anterior","Refrão já carregado","Seguinte"},1000);
+            Assert.assertEquals(0f,weight(),.001f);
+            Assert.assertNull(anim("lyricMotion"));
+        }
+        end("morph");
+        Assert.assertFalse(ReflectionHelpers.<Boolean>getField(service,"openingShell"));
+        rows(new String[]{"Anterior","Refrão já carregado","Seguinte"},1000);
+        end("lyricColumnMotion");end("lyricPresence");
+        Assert.assertEquals(1f,weight(),.001f);
     }
 
     @Test public void reducedMotionJumpsToReadableSettledState(){

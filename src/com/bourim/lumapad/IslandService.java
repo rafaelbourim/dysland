@@ -70,6 +70,21 @@ public final class IslandService extends Service {
     private FrameLayout wordLane;
     private LinearLayout actionRail;
     private TextView lyricOutgoing;
+    private TextView[] lyricGhosts;
+    private VersePose[] verseStarts;
+    private VersePose[] verseExits;
+    private float verseMotionProgress, verseDirection, verseStep;
+    private boolean openingShell;
+    private static final class VersePose {
+        final String text;
+        final float x,y,size,alpha;
+        final boolean active;
+        VersePose(TextView line,boolean active){
+            text=line.getText().toString();
+            x=line.getTranslationX();y=(line.getTop()+line.getBottom())*.5f+line.getTranslationY();
+            size=line.getTextSize()*line.getScaleY();alpha=line.getAlpha();this.active=active;
+        }
+    }
     private int activeLyricSlot=-1;
     private int mediaPanelHeight;
     private boolean lyricShown, lyricColumnWanted, fadingOldTrack;
@@ -402,6 +417,7 @@ public final class IslandService extends Service {
         return rows!=null&&rows.length>=3&&(!TextUtils.isEmpty(rows[0])||!TextUtils.isEmpty(rows[1])||!TextUtils.isEmpty(rows[2]));
     }
     private void setLyrics(String[] rows,long pos){
+        if(openingShell&&hasLyricWindow(rows))return;
         if(!hasLyricWindow(rows)){
             if(lyricMotion!=null)lyricMotion.cancel();
             lyricKey="";lastLyricPosition=-1;activeLyricSlot=-1;
@@ -413,56 +429,94 @@ public final class IslandService extends Service {
         String key=String.join("\n",rows);
         if(key.equals(lyricKey))return;
         TextView[] slots={lyricPrevious,lyrics,lyricNext};
-        int oldSlot=activeLyricSlot;
-        String before=oldSlot<0?"":slots[oldSlot].getText().toString();
-        float oldCenter=oldSlot<0?0f:(slots[oldSlot].getHeight()>0
-                ? (slots[oldSlot].getTop()+slots[oldSlot].getBottom()-wordLane.getHeight())*.5f
-                : (oldSlot-1)*dp(26));
-        float step=Math.max(dp(24),Math.min(dp(45),oldSlot<0?dp(29):slots[oldSlot].getHeight()+dp(6)));
-        int target=rows.length>3?Integer.parseInt(rows[3]):1;
-        boolean animate=!lyricKey.isEmpty() && (oldSlot!=target || target>=0&&!before.equals(rows[target]))
+        int oldSlot=activeLyricSlot, target=rows.length>3?Integer.parseInt(rows[3]):1;
+        boolean animate=!lyricKey.isEmpty()&&wordLane.getHeight()>0
                 &&android.animation.ValueAnimator.areAnimatorsEnabled();
+        VersePose[] old=new VersePose[3];
+        for(int i=0;i<3;i++)old[i]=new VersePose(slots[i],i==oldSlot);
         float dir=lastLyricPosition>pos?-1f:1f;
         lastLyricPosition=pos;lyricKey=key;activeLyricSlot=target;
-        if(lyricMotion!=null){lyricMotion.removeAllListeners();lyricMotion.cancel();}
+        if(lyricMotion!=null){lyricMotion.removeAllListeners();lyricMotion.cancel();lyricMotion=null;}
         for(int i=0;i<3;i++){
-            slots[i].setText(rows[i]);
-            styleLyric(slots[i],i==target);
+            slots[i].setText(rows[i]);styleLyric(slots[i],i==target);
         }
         resetLyricMotion();
         if(!animate)return;
-        lyricOutgoing.setText(before);
-        lyricOutgoing.setVisibility(TextUtils.isEmpty(before)?View.INVISIBLE:View.VISIBLE);
+        verseDirection=dir;
+        float centerStep=Math.abs(old[2].y-old[0].y)*.5f;
+        verseStep=Math.max(dp(24),Math.min(dp(58),centerStep));
+        verseStarts=new VersePose[3];verseExits=new VersePose[3];
+        boolean[] used=new boolean[3];
+        // Infer an order-preserving shift, including repeated refrains.
+        int shift=0, best=-1;
+        for(int d=-2;d<=2;d++){
+            int score=0;
+            for(int i=0;i<3;i++){
+                int j=i+d;
+                if(j>=0&&j<3&&!rows[i].isEmpty()&&rows[i].equals(old[j].text))score+=10;
+            }
+            if(d==0||Integer.signum(d)==(int)dir)score++;
+            if(d!=0&&Integer.signum(d)==(int)dir)score++;
+            if(score>best){shift=d;best=score;}
+        }
+        for(int i=0;i<3;i++){
+            int j=i+shift;
+            if(j>=0&&j<3&&!rows[i].isEmpty()&&rows[i].equals(old[j].text)){
+                verseStarts[i]=old[j];used[j]=true;
+            }
+        }
+        for(int j=0;j<3;j++){
+            if(used[j]||old[j].text.isEmpty())continue;
+            verseExits[j]=old[j];TextView ghost=lyricGhosts[j];
+            ghost.setText(old[j].text);styleLyric(ghost,old[j].active);
+            ghost.setVisibility(View.VISIBLE);
+        }
+        verseMotionProgress=0f;
+        applyVerseFrame();
         lyricMotion=android.animation.ValueAnimator.ofFloat(0f,1f);
-        lyricMotion.setDuration(345);
-        lyricMotion.setInterpolator(new android.view.animation.PathInterpolator(.19f,.77f,.26f,1f));
-        applyLyricFrame(slots,oldCenter,step,target,dir,0);
-        lyricMotion.addUpdateListener(a->applyLyricFrame(slots,oldCenter,step,target,dir,(Float)a.getAnimatedValue()));
+        lyricMotion.setDuration(380);
+        lyricMotion.setInterpolator(new android.view.animation.PathInterpolator(.22f,.74f,.28f,1f));
+        lyricMotion.addUpdateListener(a->{verseMotionProgress=(Float)a.getAnimatedValue();applyVerseFrame();});
         lyricMotion.addListener(new android.animation.AnimatorListenerAdapter(){
             @Override public void onAnimationEnd(android.animation.Animator a){resetLyricMotion();}
         });
         lyricMotion.start();
     }
-    private void applyLyricFrame(TextView[] slots,float oldCenter,float step,int target,float dir,float u){
-        float delta=(1-u)*step*.9f*dir;
+    private void applyVerseFrame(){
+        if(verseStarts==null)return;
+        float u=verseMotionProgress, remaining=1f-u;
+        TextView[] slots={lyricPrevious,lyrics,lyricNext};
         for(int i=0;i<3;i++){
-            TextView line=slots[i];boolean primary=i==target;
-            if(primary){
-                line.setTranslationX(0);line.setTranslationY(delta);
-                line.setAlpha(LyricMotionStyle.incomingAlpha(u));
-                line.setScaleX(.96f+.04f*u);line.setScaleY(.96f+.04f*u);
-                blur(line,LyricMotionStyle.incomingBlurX(u),LyricMotionStyle.incomingBlurY(u));
-            } else {
-                line.setTranslationX(dp(LyricMotionStyle.SECONDARY_X));
-                line.setTranslationY(.32f*delta);
-                line.setAlpha(LyricMotionStyle.SECONDARY_ALPHA-.16f*(1-u));
-                blur(line,LyricMotionStyle.secondaryBlurX(u),LyricMotionStyle.secondaryBlurY(u));
-            }
+            TextView line=slots[i];VersePose prior=verseStarts[i];
+            boolean primary=i==activeLyricSlot;
+            float endX=primary?0:dp(LyricMotionStyle.SECONDARY_X);
+            float endY=(line.getTop()+line.getBottom())*.5f;
+            float delta=prior==null?verseDirection*verseStep:prior.y-endY;
+            float startX=prior==null?endX:prior.x;
+            float endAlpha=primary?1f:LyricMotionStyle.SECONDARY_ALPHA;
+            float startAlpha=prior==null?0f:prior.alpha;
+            float ratio=prior==null?1f:prior.size/Math.max(1f,line.getTextSize());
+            line.setTranslationY(delta*remaining);line.setTranslationX(startX+(endX-startX)*u);
+            line.setAlpha(startAlpha+(endAlpha-startAlpha)*u);
+            line.setScaleX(1+(ratio-1)*remaining);line.setScaleY(line.getScaleX());
+            float streak=(float)Math.sin(Math.PI*u)*Math.min(1f,Math.abs(delta)/Math.max(1f,verseStep));
+            float fromSoft=prior==null||!prior.active?1:0, toSoft=primary?0:1;
+            float softness=fromSoft*remaining+toSoft*u;
+            blur(line,softness*LyricMotionStyle.SECONDARY_BLUR_X+2.2f*streak,
+                    softness*LyricMotionStyle.SECONDARY_BLUR_Y+8f*streak);
         }
-        lyricOutgoing.setTranslationY(oldCenter-u*step*.9f*dir);
-        lyricOutgoing.setAlpha(LyricMotionStyle.outgoingAlpha(u));
-        lyricOutgoing.setScaleX(1-.075f*u);lyricOutgoing.setScaleY(1-.075f*u);
-        blur(lyricOutgoing,LyricMotionStyle.outgoingBlurX(u),LyricMotionStyle.outgoingBlurY(u));
+        for(int j=0;j<3;j++){
+            VersePose out=verseExits[j];if(out==null)continue;
+            TextView ghost=lyricGhosts[j];
+            float ownY=(ghost.getTop()+ghost.getBottom())*.5f;
+            ghost.setTranslationX(out.x);
+            ghost.setTranslationY(out.y-ownY-verseDirection*verseStep*u);
+            ghost.setAlpha(out.alpha*remaining);
+            float scale=out.size/Math.max(1f,ghost.getTextSize());
+            ghost.setScaleX(scale);ghost.setScaleY(scale);
+            float soft=out.active?0f:1f;
+            blur(ghost,soft*LyricMotionStyle.SECONDARY_BLUR_X+2f*u,soft*LyricMotionStyle.SECONDARY_BLUR_Y+8f*u);
+        }
     }
     private void setLyricColumn(boolean reserve){
         if(wordLane==null||lyricColumnWanted==reserve)return;
@@ -533,9 +587,11 @@ public final class IslandService extends Service {
             line.setScaleX(1);line.setScaleY(1);
             blur(line,active?0:LyricMotionStyle.SECONDARY_BLUR_X,active?0:LyricMotionStyle.SECONDARY_BLUR_Y);
         }
-        lyricOutgoing.setTranslationX(0);lyricOutgoing.setTranslationY(0);lyricOutgoing.setAlpha(1);
-        lyricOutgoing.setScaleX(1);lyricOutgoing.setScaleY(1);blur(lyricOutgoing,0);
-        lyricOutgoing.setVisibility(View.INVISIBLE);
+        verseStarts=null;verseExits=null;
+        for(TextView ghost:lyricGhosts){
+            ghost.setTranslationX(0);ghost.setTranslationY(0);ghost.setAlpha(1);
+            ghost.setScaleX(1);ghost.setScaleY(1);blur(ghost,0);ghost.setVisibility(View.INVISIBLE);
+        }
     }
     private float lyricBaseSp(boolean active){return active?(wide?20f:17.5f):(wide?13.5f:12.5f);}
     private void setLyricSp(TextView line,float size){
@@ -754,7 +810,10 @@ public final class IslandService extends Service {
                         }
                     }
                     for(int i=0;i<live.length;i++)setLyricSp(live[i],lyricBaseSp(i==activeLyricSlot)*fitScale);
-                    setLyricSp(lyricOutgoing,lyricBaseSp(true)*fitScale);
+                    for(int i=0;i<lyricGhosts.length;i++){
+                        VersePose old=verseExits==null?null:verseExits[i];
+                        setLyricSp(lyricGhosts[i],lyricBaseSp(old!=null&&old.active)*fitScale);
+                    }
                 }
                 super.onMeasure(wSpec,exactH);
             }
@@ -769,8 +828,11 @@ public final class IslandService extends Service {
                     line.layout(left,y,left+line.getMeasuredWidth(),y+line.getMeasuredHeight());
                     y+=line.getMeasuredHeight()+gap;
                 }
-                int ghostY=(getHeight()-lyricOutgoing.getMeasuredHeight())/2;
-                lyricOutgoing.layout(left,ghostY,left+lyricOutgoing.getMeasuredWidth(),ghostY+lyricOutgoing.getMeasuredHeight());
+                for(TextView ghost:lyricGhosts){
+                    int ghostY=(getHeight()-ghost.getMeasuredHeight())/2;
+                    ghost.layout(left,ghostY,left+ghost.getMeasuredWidth(),ghostY+ghost.getMeasuredHeight());
+                }
+                applyVerseFrame();
             }
         };wordLane.setAlpha(0f);wordLane.setVisibility(View.GONE);
         wordLane.setPadding(dp(4),dp(4),dp(11),dp(4));wordLane.setClipChildren(true);wordLane.setClipToPadding(true);
@@ -827,18 +889,22 @@ public final class IslandService extends Service {
         controls.topMargin=dp(5);
         mediaLane.addView(player,controls);
         lyricPrevious=neighbor();lyricNext=neighbor();lyricOutgoing=neighbor();
-        for(TextView line:new TextView[]{lyrics,lyricPrevious,lyricNext,lyricOutgoing}){
+        lyricGhosts=new TextView[]{lyricOutgoing,neighbor(),neighbor()};
+        for(TextView line:new TextView[]{lyrics,lyricPrevious,lyricNext,lyricGhosts[0],lyricGhosts[1],lyricGhosts[2]}){
             line.setMinHeight(0);line.setMaxLines(Integer.MAX_VALUE);line.setEllipsize(null);
             line.setHorizontallyScrolling(false);line.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
             line.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
             line.setGravity(Gravity.CENTER);line.setIncludeFontPadding(false);
             styleLyric(line,line==lyrics||line==lyricOutgoing);
         }
-        lyricOutgoing.setVisibility(View.INVISIBLE);
-        lyricOutgoing.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+
         wordLane.addView(lyricPrevious,new FrameLayout.LayoutParams(-1,-2));
         wordLane.addView(lyricNext,new FrameLayout.LayoutParams(-1,-2));
-        wordLane.addView(lyricOutgoing,new FrameLayout.LayoutParams(-1,-2));
+        for(TextView ghost:lyricGhosts){
+            ghost.setVisibility(View.INVISIBLE);ghost.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            ghost.setBackground(null);ghost.setForeground(null);
+            wordLane.addView(ghost,new FrameLayout.LayoutParams(-1,-2));
+        }
         wordLane.addView(lyrics,new FrameLayout.LayoutParams(-1,-2));
         LinearLayout mainRow=new LinearLayout(this);mainRow.setGravity(Gravity.CENTER_VERTICAL);mainRow.setBaselineAligned(false);
         mainRow.addView(mediaLane,new LinearLayout.LayoutParams(0,-2,1.15f));
@@ -937,6 +1003,7 @@ public final class IslandService extends Service {
         final boolean open=expanded;
         final boolean smooth=android.animation.ValueAnimator.areAnimatorsEnabled();
         closingPanel=!open&&smooth;
+        openingShell=open&&smooth&&!monitorMode&&!mediaShell.isShown();
         final float fromArt=artwork.mix,toArt=open&&controller!=null&&!monitorMode?1f:0f;
         panel.animate().cancel();compact.animate().cancel();
         panel.setVisibility(open||closingPanel?View.VISIBLE:View.GONE);
@@ -975,7 +1042,7 @@ public final class IslandService extends Service {
         morph.addListener(new android.animation.AnimatorListenerAdapter(){
             @Override public void onAnimationEnd(android.animation.Animator a){
                 if(active!=pill)return;
-                closingPanel=false;
+                closingPanel=false;openingShell=false;
                 panel.setAlpha(1);panel.setTranslationY(0);blur(trackTitle,0);blur(trackArtist,0);artwork.setMix(toArt);
                 if(!open){
                     panel.setVisibility(View.GONE);compact.setVisibility(View.VISIBLE);monitorMode=false;
@@ -1137,6 +1204,7 @@ public final class IslandService extends Service {
     }
 
     private void removePill() {
+        openingShell=false;
         if(morph!=null){morph.removeAllListeners();morph.cancel();morph=null;}
         if(details!=null)details.animate().cancel();
         if(artwork!=null)artwork.release();

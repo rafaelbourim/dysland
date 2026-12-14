@@ -101,6 +101,8 @@ public class IslandPlaybackSmoke {
         Assert.assertEquals(Math.round(46*density),closed.getLayoutParams().height);
     }
     {
+        android.animation.ValueAnimator shellOpening=ReflectionHelpers.getField(s,"morph");
+        if(shellOpening!=null)shellOpening.end();
         TextView current=ReflectionHelpers.getField(s,"lyrics");
         TextView previous=ReflectionHelpers.getField(s,"lyricPrevious");
         TextView outgoing=ReflectionHelpers.getField(s,"lyricOutgoing");
@@ -113,12 +115,22 @@ public class IslandPlaybackSmoke {
         Assert.assertEquals(android.view.Gravity.CENTER,current.getGravity());
         Assert.assertTrue(current.getTextSize()>previous.getTextSize());
         Assert.assertEquals(android.graphics.Color.WHITE,current.getCurrentTextColor());
+        android.animation.ValueAnimator widthShift=ReflectionHelpers.getField(s,"lyricColumnMotion");
+        if(widthShift!=null)widthShift.end();
+        View panel=ReflectionHelpers.getField(s,"mediaShell");
+        int w=Math.round(386*s.getResources().getDisplayMetrics().density);
+        panel.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        panel.layout(0,0,w,panel.getMeasuredHeight());
         ReflectionHelpers.callInstanceMethod(s,"setLyrics",
             ReflectionHelpers.ClassParameter.from(String[].class,new String[]{"Agora","Depois","Final"}),
             ReflectionHelpers.ClassParameter.from(long.class,2000L));
         android.animation.ValueAnimator motion=ReflectionHelpers.getField(s,"lyricMotion");
         Assert.assertNotNull(motion);
         motion.setCurrentPlayTime(120);
+        panel.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        panel.layout(0,0,w,panel.getMeasuredHeight());
         Assert.assertEquals("Depois", current.getText().toString());
         Assert.assertTrue(current.getTranslationY()>0);
         Assert.assertTrue(outgoing.getTranslationY()<0);
