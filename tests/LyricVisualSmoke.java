@@ -164,6 +164,91 @@ public class LyricVisualSmoke {
         Assert.assertEquals(View.GONE,lane.getVisibility());
     }
 
+    private void window(String track,String[] rows,long pos){
+        ReflectionHelpers.callInstanceMethod(service,"syncLyricWindow",
+                ClassParameter.from(String.class,track),ClassParameter.from(String[].class,rows),
+                ClassParameter.from(long.class,pos));
+    }
+    private float weight(){return ((LinearLayout.LayoutParams)lane.getLayoutParams()).weight;}
+    private String[] tracked(String active){return new String[]{"Antes",active,"Depois","1"};}
+
+    @Test public void noSpaceUntilPendingOnlineLookupProvidesActualWords(){
+        layout(452);
+        View controls=((LinearLayout)lane.getParent()).getChildAt(0);
+        int centered=controls.getWidth();
+        for(int polls=0;polls<30;polls++){
+            window("track.pending",null,-1);
+            Assert.assertEquals(0f,weight(),0f);
+            Assert.assertEquals(View.GONE,lane.getVisibility());
+            Assert.assertNull(anim("lyricColumnMotion"));
+        }
+        window("track.pending",new String[]{"","","","-1"},5000);
+        Assert.assertEquals(0f,weight(),0f);
+        Assert.assertEquals(centered,controls.getWidth());
+        window("track.pending",tracked("Chegou letra real"),6000);
+        Assert.assertEquals(0f,weight(),.001f);
+        ValueAnimator advance=anim("lyricColumnMotion");
+        Assert.assertNotNull(advance);
+        advance.setCurrentPlayTime(90);
+        Assert.assertTrue(weight()>0f&&weight()<1f);
+        end("lyricPresence");end("lyricColumnMotion");
+        Assert.assertEquals(1f,weight(),.001f);
+        Assert.assertEquals(1f,lane.getAlpha(),.001f);
+    }
+
+    @Test public void oldTrackFadesThenCentersWithoutAnEmptyOffsetWhilePending(){
+        layout(452);
+        window("track.old",tracked("Antiga"),2000);
+        end("lyricColumnMotion");end("lyricPresence");
+        window("track.next",null,-1);
+        TextView active=ReflectionHelpers.getField(service,"lyrics");
+        Assert.assertEquals("Antiga",active.getText().toString());
+        ValueAnimator fade=anim("lyricPresence");
+        fade.setCurrentPlayTime(100);
+        Assert.assertTrue(lane.getAlpha()>0f&&lane.getAlpha()<1f);
+        Assert.assertEquals(1f,weight(),0f);
+        fade.end();
+        ValueAnimator slide=anim("lyricColumnMotion");
+        Assert.assertNotNull(slide);
+        slide.setCurrentPlayTime(150);
+        float before=weight();
+        Assert.assertTrue(before>0&&before<1);
+        window("track.next",tracked("Chegada durante o movimento"),3500);
+        Assert.assertEquals(before,weight(),.002f);
+        end("lyricColumnMotion");end("lyricPresence");
+        Assert.assertEquals(1f,weight(),.002f);
+        Assert.assertEquals("Chegada durante o movimento",active.getText().toString());
+    }
+
+    @Test public void fastCachedNextTrackFadesWithoutMovingThePlayer(){
+        layout(452);
+        window("track.old",tracked("Antiga"),2000);
+        end("lyricColumnMotion");end("lyricPresence");
+        window("track.cached",null,-1);
+        anim("lyricPresence").setCurrentPlayTime(110);
+        window("track.cached",tracked("Nova"),3500);
+        Assert.assertNull(anim("lyricColumnMotion"));
+        end("lyricPresence");
+        Assert.assertNull(anim("lyricColumnMotion"));
+        Assert.assertEquals(1f,weight(),0f);
+        end("lyricPresence");
+        TextView active=ReflectionHelpers.getField(service,"lyrics");
+        Assert.assertEquals("Nova",active.getText().toString());
+        Assert.assertEquals(1f,lane.getAlpha(),.001f);
+    }
+
+    @Test public void reducedMotionCentersPendingAndOpensOnlyOnARealWindow(){
+        scale(0f);layout(452);
+        window("track.a",null,-1);
+        Assert.assertEquals(0f,weight(),0f);
+        window("track.a",tracked("Sua vez"),2000);
+        Assert.assertEquals(1f,weight(),0f);
+        window("track.b",null,-1);
+        Assert.assertEquals(0f,weight(),0f);
+        Assert.assertEquals(View.GONE,lane.getVisibility());
+        Assert.assertNull(anim("lyricColumnMotion"));Assert.assertNull(anim("lyricPresence"));
+    }
+
     @Test public void artImageSoftensOnlyExpandedCover(){
         Assert.assertEquals(255,LyricMotionStyle.artImageAttenuation(0,1));
         Assert.assertEquals(255,LyricMotionStyle.artImageAttenuation(1,0));

@@ -72,22 +72,21 @@ public final class IslandService extends Service {
     private TextView lyricOutgoing;
     private int activeLyricSlot=-1;
     private int lyricRowHeight;
-    private long lyricShowAfter;
-    private boolean lyricShown, lyricModeActive, lyricColumnWanted;
-    private long lyricLookupUntil;
+    private boolean lyricShown, lyricColumnWanted, fadingOldTrack;
+    private String[] queuedLyricWindow;
+    private long queuedLyricPosition;
     private android.animation.ValueAnimator lyricColumnMotion;
     private android.animation.ValueAnimator lyricPresence;
     private PlaybackState lyricAnchor;
     private java.util.function.LongFunction<String[]> lyricTimeline;
-    private String lyricTrack="";
+    private String lyricTrack="", lyricSourceKey="";
     private final Runnable lyricPulse=new Runnable(){
         @Override public void run(){
             if(!expanded||monitorMode||lyricAnchor==null||lyricTimeline==null)return;
             long now=SystemClock.elapsedRealtime();
-            if(now<lyricShowAfter){handler.postDelayed(this,Math.min(40,lyricShowAfter-now));return;}
             long pos=position(lyricAnchor,lyricAnchor.getState()==PlaybackState.STATE_PLAYING);
             if(pending!=null&&now<pending.due-5150)pos=pending.at;
-            setLyrics(pos<0?null:lyricTimeline.apply(pos),pos);
+            syncLyricWindow(lyricSourceKey,pos<0?null:lyricTimeline.apply(pos),pos);
             if(lyricAnchor.getState()==PlaybackState.STATE_PLAYING)handler.postDelayed(this,40);
         }
     };
@@ -304,29 +303,58 @@ public final class IslandService extends Service {
         }
         handler.removeCallbacks(lyricPulse);
         boolean lyricMode=expanded&&!monitorMode&&state!=null&&state.getPosition()>=0&&!TextUtils.isEmpty(realTrack);
-        boolean lyricTrackChanged=!key.equals(lyricTrack);
-        if(lyricMode&&(!lyricModeActive||lyricTrackChanged))lyricLookupUntil=SystemClock.elapsedRealtime()+1600;
-        lyricModeActive=lyricMode;
-        if(lyricTrackChanged){
-            lyricTrack=key;
-            lyricShowAfter=lyricShown&&android.animation.ValueAnimator.areAnimatorsEnabled()?SystemClock.elapsedRealtime()+236:0;
-            setLyrics(null,-1);
-        }
         if(!lyricMode){
             lyricAnchor=null;lyricTimeline=null;
             AutoLyrics.cancelPending();
+            cancelLyricHandoff();
             if(!closingPanel){setLyrics(null,-1);setLyricColumn(false);}
         }else{
             java.util.TreeMap<Long,String> local=LyricsStore.source(this,realTrack);
             String album=metadata==null?null:metadata.getString(MediaMetadata.METADATA_KEY_ALBUM);
             SyncedLrc online=local==null&&metadata!=null?AutoLyrics.source(this,realTrack,artist,album,trackDuration):null;
+            lyricSourceKey=key+"|"+album+"|"+trackDuration;
             lyricAnchor=state;
             lyricTimeline=local!=null?t->LyricCarousel.at(local,t):online!=null?online::rolling:null;
-            boolean waiting=lyricTimeline==null&&SystemClock.elapsedRealtime()<lyricLookupUntil
-                    &&AutoLyrics.isLookupPending(realTrack,artist,album,trackDuration);
-            if(lyricTimeline!=null){setLyricColumn(true);lyricPulse.run();}
-            else{setLyrics(null,-1);setLyricColumn(waiting);}
+            if(lyricTimeline!=null)lyricPulse.run();
+            // A lookup isn't a lyric window. Do not reserve layout space for any pending/missing result.
+            else syncLyricWindow(lyricSourceKey,null,-1);
         }
+    }
+
+    private void cancelLyricHandoff(){
+        fadingOldTrack=false;queuedLyricWindow=null;queuedLyricPosition=-1;
+        lyricTrack="";lyricSourceKey="";
+    }
+
+    private void syncLyricWindow(String track,String[] rows,long position){
+        boolean changed=!track.equals(lyricTrack);
+        lyricTrack=track;
+        if(fadingOldTrack){
+            queuedLyricWindow=rows;queuedLyricPosition=position;
+            return;
+        }
+        // Keep the previous words on-screen just long enough to leave cleanly. If a cached
+        // next window arrives before the fade completes, retain the column and avoid a left/right twitch.
+        if(changed&&lyricShown&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+            fadingOldTrack=true;
+            queuedLyricWindow=rows;queuedLyricPosition=position;
+            setLyrics(null,-1);
+            return;
+        }
+        renderLyricWindow(rows,position);
+    }
+
+    private void completeLyricHandoff(){
+        if(!fadingOldTrack)return;
+        String[] next=queuedLyricWindow;
+        long position=queuedLyricPosition;
+        fadingOldTrack=false;queuedLyricWindow=null;queuedLyricPosition=-1;
+        renderLyricWindow(next,position);
+    }
+
+    private void renderLyricWindow(String[] rows,long position){
+        if(hasLyricWindow(rows))setLyrics(rows,position);
+        else{setLyrics(null,-1);setLyricColumn(false);}
     }
 
     private boolean mediaGranted(){
@@ -370,9 +398,11 @@ public final class IslandService extends Service {
         float d=getResources().getDisplayMetrics().density;
         ((GlyphMotionText)v).motion(d*x,d*y);
     }
+    private static boolean hasLyricWindow(String[] rows){
+        return rows!=null&&rows.length>=3&&(!TextUtils.isEmpty(rows[0])||!TextUtils.isEmpty(rows[1])||!TextUtils.isEmpty(rows[2]));
+    }
     private void setLyrics(String[] rows,long pos){
-        boolean show=rows!=null&&(!TextUtils.isEmpty(rows[0])||!TextUtils.isEmpty(rows[1])||!TextUtils.isEmpty(rows[2]));
-        if(!show){
+        if(!hasLyricWindow(rows)){
             if(lyricMotion!=null)lyricMotion.cancel();
             lyricKey="";lastLyricPosition=-1;activeLyricSlot=-1;
             if(lyricShown)transitionLyricPresence(false);
@@ -489,6 +519,7 @@ public final class IslandService extends Service {
             @Override public void onAnimationEnd(android.animation.Animator a){
                 wordLane.setTranslationY(0);blur(wordLane,0);
                 if(!visible&&wordLane.getVisibility()!=View.GONE)wordLane.setVisibility(View.INVISIBLE);
+                if(!visible)completeLyricHandoff();
             }
         });
         lyricPresence.start();
@@ -1065,8 +1096,8 @@ public final class IslandService extends Service {
         if(details!=null)details.animate().cancel();
         if(artwork!=null)artwork.release();
         if(coverLoader!=null)coverLoader.clear();
-        handler.removeCallbacks(lyricPulse);lyricAnchor=null;lyricTimeline=null;lyricTrack="";lyricShowAfter=0;lyricShown=false;
-        lyricModeActive=false;lyricColumnWanted=false;lyricLookupUntil=0;
+        handler.removeCallbacks(lyricPulse);lyricAnchor=null;lyricTimeline=null;lyricShown=false;
+        cancelLyricHandoff();lyricColumnWanted=false;
         if(lyricColumnMotion!=null){lyricColumnMotion.removeAllListeners();lyricColumnMotion.cancel();lyricColumnMotion=null;}
         if(lyricPresence!=null){lyricPresence.removeAllListeners();lyricPresence.cancel();lyricPresence=null;}
         if(lyricMotion!=null)lyricMotion.cancel();
