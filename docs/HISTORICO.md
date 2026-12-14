@@ -19,3 +19,4 @@ As versões anteriores foram recuperadas do desenvolvimento local. Cada etiqueta
 | 0.3.9 | Player central enquanto as letras carregam |
 | 0.4.0 | Busca de letras reconhece mais edições da faixa |
 | 0.4.1 | Versos longos quebram sem reticências |
+| 0.4.2 | Ilha mais larga com altura fixa |

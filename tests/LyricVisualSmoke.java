@@ -118,8 +118,51 @@ public class LyricVisualSmoke {
                 if(last>=0)Assert.assertEquals(Math.round(6*density),v.getTop()-last);
                 last=v.getBottom();
             }
-            Assert.assertTrue("stack not clipped",last<=lane.getMeasuredHeight());
+            Assert.assertTrue("stack not clipped at "+dp+"dp: "+last+" of "+lane.getMeasuredHeight(),last<=lane.getMeasuredHeight());
         }
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test public void lyricArrivalNeverResizesTheExpandedWindow(){
+        android.view.WindowManager.LayoutParams bounds=ReflectionHelpers.callInstanceMethod(service,"layout");
+        Assert.assertTrue(bounds.height>0);
+        Assert.assertEquals(android.view.Gravity.TOP|android.view.Gravity.CENTER_HORIZONTAL,bounds.gravity);
+        int cap=Math.round((service.getResources().getConfiguration().screenWidthDp-24)*density);
+        Assert.assertEquals(Math.min(cap,Math.round(386*density)),bounds.width);
+        layout(386);
+        int height=shell.getMeasuredHeight();
+        Assert.assertEquals(bounds.height,height);
+        window("pending",null,-1);
+        layout(386);
+        Assert.assertEquals(height,shell.getMeasuredHeight());
+        String phrase="Verso comprido que chega de repente e precisa caber inteiro em uma cápsula de tamanho constante";
+        window("pending",new String[]{phrase,phrase,phrase,"1"},1000);
+        ValueAnimator slide=anim("lyricColumnMotion");
+        for(int ms:new int[]{0, 20, 55, 120, 220, 280}){
+            if(slide!=null)slide.setCurrentPlayTime(ms);
+            layout(386);
+            Assert.assertEquals(height,shell.getMeasuredHeight());
+            android.view.WindowManager.LayoutParams after=ReflectionHelpers.callInstanceMethod(service,"layout");
+            Assert.assertEquals(bounds.height,after.height);
+            Assert.assertEquals(bounds.width,after.width);
+            View overlay=ReflectionHelpers.getField(service,"pill");
+            int w=after.width,h=after.height;
+            overlay.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+            overlay.layout(0,0,w,h);
+            android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(w+16,h+16,android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas=new android.graphics.Canvas(image);
+            canvas.translate(8,8);overlay.draw(canvas);
+            for(int x=0;x<w+16;x++){
+                Assert.assertEquals(0,image.getPixel(x,3));
+                Assert.assertEquals(0,image.getPixel(x,h+12));
+            }
+            Assert.assertEquals(0,image.getPixel(8,8));
+            Assert.assertEquals(255,android.graphics.Color.alpha(image.getPixel(w/2+8,h/2+8)));
+            image.recycle();
+        }
+        end("lyricPresence");end("lyricColumnMotion");
+        Assert.assertTrue(LyricMotionStyle.SECONDARY_BLUR_Y>=2.5f);
     }
 
     @Test public void fallbackReturnsPlayerWidthThenLateArrivalGrowsItBack(){

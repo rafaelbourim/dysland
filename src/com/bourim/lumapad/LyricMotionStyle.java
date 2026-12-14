@@ -3,7 +3,7 @@ package com.bourim.lumapad;
 /** Continuous directional smear; all amplitudes end exactly at the assigned resting style. */
 final class LyricMotionStyle {
     private LyricMotionStyle(){}
-    static final float SECONDARY_X=6f, SECONDARY_BLUR_X=.65f, SECONDARY_BLUR_Y=.75f;
+    static final float SECONDARY_X=6f, SECONDARY_BLUR_X=1.8f, SECONDARY_BLUR_Y=2.7f;
     static final float SECONDARY_ALPHA=.86f;
     static float incomingAlpha(float t){return t;}
     static float outgoingAlpha(float t){return 1f-t;}
