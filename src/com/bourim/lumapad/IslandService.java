@@ -49,7 +49,7 @@ public final class IslandService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WindowManager wm;
     private LinearLayout pill;
-    private TextView summary, timerButton, playbackButton, pcButton, lyrics, lyricsButton;
+    private TextView summary, playbackButton, pcButton, lyrics;
     private MediaController controller;
     private android.animation.ValueAnimator morph;
     private LinearLayout details, player;
@@ -58,7 +58,8 @@ public final class IslandService extends Service {
     private ImageView tinyArt;
     private ArtPanel artwork;
     private WaveTrack wave;
-    private TextView trackTitle, trackArtist, playedAt, lengthLabel, lyricPrevious, lyricNext, noticeBubble, outputName;
+    private TextView trackTitle, trackArtist, playedAt, lengthLabel, lyricPrevious, lyricNext, noticeBubble;
+    private View idleHandle;
     private String shownNotice;
     private boolean wide;
     private LinearLayout compact, nowPlaying, timeRow;
@@ -74,13 +75,12 @@ public final class IslandService extends Service {
     }
     private int currentWidth;
     private boolean preparingMotion;
-    private boolean expanded, timerFinished;
-    private long endAt;
+    private boolean expanded;
     private boolean receiveScreenEvents;
     private final BroadcastReceiver screenEvents = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent event) {
             if (Intent.ACTION_SCREEN_OFF.equals(event.getAction())) {
-                IslandNotifications.clear();
+                IslandNotifications.clear();AutoLyrics.cancelPending();
                 controller = null;
                 expanded = false;
                 removePill();
@@ -164,25 +164,17 @@ public final class IslandService extends Service {
         KeyguardManager lock = getSystemService(KeyguardManager.class);
         if ((power != null && !power.isInteractive()) || (lock != null && lock.isKeyguardLocked())) {
             removePill();
-            IslandNotifications.clear();
+            IslandNotifications.clear();AutoLyrics.cancelPending();
             expanded = false;
             controller = null;
             return;
         }
         if (pill == null && !makePill()) return;
-        long left = endAt - SystemClock.elapsedRealtime();
-        if (endAt != 0 && left <= 0) {
-            endAt = 0;
-            timerFinished = true;
-            announceTimer();
-        }
         controller = findSession();
         if(!expanded&&!preparingMotion&&(morph==null||!morph.isRunning())){
             WindowManager.LayoutParams compactBounds=layout();
             if(compactBounds.width!=currentWidth)resize(pill,compactBounds,compactBounds.width);
         }
-        String remaining = String.format(Locale.ROOT, "%d:%02d",
-                Math.max(0, left + 999) / 60000, (Math.max(0, left + 999) / 1000) % 60);
         PlaybackState state = controller == null ? null : controller.getPlaybackState();
         boolean playing = state != null && state.getState() == PlaybackState.STATE_PLAYING;
         MediaMetadata metadata=controller==null?null:controller.getMetadata();
@@ -203,13 +195,17 @@ public final class IslandService extends Service {
                 appLabel = "App escolhido";
             }
         }
-        String label=controller!=null?track:endAt!=0?"Timer  "+remaining:timerFinished?"Tempo esgotado":"Luma";
-        if(expanded&&controller!=null)label="Reprodução";
+        String label=controller!=null?track:"";
+        if(expanded&&controller==null)label="Sem reprodução";
+        idleHandle.setVisibility(!expanded&&controller==null?View.VISIBLE:View.GONE);
+        summary.setVisibility(!expanded&&controller==null?View.GONE:View.VISIBLE);
+        pcButton.setVisibility(expanded?View.VISIBLE:View.GONE);
         compact.setVisibility(expanded&&controller!=null?View.GONE:View.VISIBLE);
         if(!TextUtils.equals(summary.getText(),label))summary.setText(label);
         updateBubble(appLabel);
         boolean hasMedia=controller!=null;
-        nowPlaying.setVisibility(expanded&&hasMedia?View.VISIBLE:View.GONE);
+        nowPlaying.setVisibility(expanded?View.VISIBLE:View.GONE);
+        trackTitle.setVisibility(hasMedia?View.VISIBLE:View.GONE);trackArtist.setVisibility(hasMedia?View.VISIBLE:View.GONE);
         trackTitle.setText(track);
         String artist=metadata==null?null:metadata.getString(MediaMetadata.METADATA_KEY_ARTIST);
         if(TextUtils.isEmpty(artist)&&metadata!=null)artist=metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
@@ -220,15 +216,15 @@ public final class IslandService extends Service {
             android.graphics.Bitmap art=metadata==null?null:metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
             if(art==null&&metadata!=null)art=metadata.getBitmap(MediaMetadata.METADATA_KEY_ART);
             if(art==null&&metadata!=null)art=metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-            if(art==null){tinyArt.setImageResource(getResources().getIdentifier("luma","drawable",getPackageName()));}
+            if(art==null){tinyArt.setImageDrawable(null);}
             else {tinyArt.setImageBitmap(art);}
             artwork.setArt(art);
             int accent=art==null?0xffb4d2ff:artwork.accent();
             wave.tint=accent;wave.invalidateSelf();
             progress.setThumbTintList(android.content.res.ColorStateList.valueOf(accent));
         }
-        if(expanded&&controller!=null)outputName.setText(outputLabel());
-        timerButton.setText(endAt!=0?remaining+" · cancelar":"Timer 5 min");
+        tinyArt.setVisibility(controller!=null&&tinyArt.getDrawable()!=null?View.VISIBLE:View.GONE);
+        if(!preparingMotion&&(morph==null||!morph.isRunning()))artwork.setMix(expanded&&controller!=null?1f:0f);
         long actions = state == null ? 0 : state.getActions();
         boolean canToggle = (actions & PlaybackState.ACTION_PLAY_PAUSE) != 0
                 || (actions & (playing ? PlaybackState.ACTION_PAUSE : PlaybackState.ACTION_PLAY)) != 0;
@@ -248,18 +244,22 @@ public final class IslandService extends Service {
         progress.setVisibility(seekVisible?View.VISIBLE:View.GONE);
         timeRow.setVisibility(seekVisible?View.VISIBLE:View.GONE);
         progress.setEnabled(seekVisible&&(actions&PlaybackState.ACTION_SEEK_TO)!=0);
+        wave.setMoving(seekVisible&&playing&&android.animation.ValueAnimator.areAnimatorsEnabled());
         if(seekVisible&&!scrubbing){
             progress.setProgress((int)Math.min(1000,played*1000d/trackDuration));
             playedAt.setText(time(played));lengthLabel.setText(time(trackDuration));
         }
         boolean lyricMode=expanded&&state!=null&&!TextUtils.isEmpty(realTrack);
         String[] rows=lyricMode ? LyricsStore.window(this,realTrack,played):null;
-        lyrics.setVisibility(lyricMode ? View.VISIBLE : View.GONE);
+        if(lyricMode&&rows==null&&metadata!=null)rows=AutoLyrics.window(this,realTrack,artist,metadata.getString(MediaMetadata.METADATA_KEY_ALBUM),trackDuration,played);
+        if(!lyricMode)AutoLyrics.cancelPending();
+        boolean showLyric=rows!=null&&(!TextUtils.isEmpty(rows[0])||!TextUtils.isEmpty(rows[1])||!TextUtils.isEmpty(rows[2]));
+        lyrics.setVisibility(showLyric ? View.VISIBLE : View.GONE);
         lyricPrevious.setVisibility(rows!=null&&!TextUtils.isEmpty(rows[0])?View.VISIBLE:View.GONE);
         lyricNext.setVisibility(rows!=null&&!TextUtils.isEmpty(rows[2])?View.VISIBLE:View.GONE);
-        if(lyricMode){
-            lyricPrevious.setText(rows==null?"":rows[0]);lyricNext.setText(rows==null?"":rows[2]);
-            String shown=rows==null?"Adicione um .lrc para acompanhar a letra":TextUtils.isEmpty(rows[1])?"♪":rows[1];
+        if(showLyric){
+            lyricPrevious.setText(rows[0]);lyricNext.setText(rows[2]);
+            String shown=rows[1];
             if(!TextUtils.equals(lyrics.getText(),shown)){
                 lyrics.setText(shown);lyrics.animate().cancel();
                 if(android.animation.ValueAnimator.areAnimatorsEnabled()){
@@ -321,20 +321,6 @@ public final class IslandService extends Service {
         } catch(RuntimeException ignored) {}
     }
 
-    private void announceTimer() {
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm == null || !nm.areNotificationsEnabled()) return;
-        try {
-            String timerChannel = "luma_island_timer";
-            nm.createNotificationChannel(new NotificationChannel(timerChannel, "Timer Luma",
-                    NotificationManager.IMPORTANCE_DEFAULT));
-            nm.notify(NOTICE + 1, new Notification.Builder(this, timerChannel)
-                    .setSmallIcon(android.R.drawable.ic_dialog_info)
-                    .setContentTitle("Timer Luma").setContentText("Tempo esgotado.")
-                    .setAutoCancel(true).build());
-        } catch (RuntimeException ignored) { /* The capsule still shows completion. */ }
-    }
-
     private MediaController findSession() {
         if (android.os.Build.VERSION.SDK_INT < 27) return null;
         ComponentName grant = new ComponentName(this, IslandNotifications.class);
@@ -360,31 +346,26 @@ public final class IslandService extends Service {
         ui.setOrientation(LinearLayout.VERTICAL);
         ui.setGravity(Gravity.CENTER);
         ui.setPadding(dp(10), 0, dp(10), 0);
-        GradientDrawable surface = new GradientDrawable();
-        surface.setColor(Color.BLACK);
-        surface.setCornerRadius(dp(24));
-        ui.setBackground(surface);
+        artwork=new ArtPanel();
+        ui.setBackground(artwork);
+        ui.setClipToOutline(true);
         ui.setElevation(dp(6));
-        summary = text("Luma", 13);
+        summary = text("", 13);
         summary.setSingleLine();
         summary.setEllipsize(TextUtils.TruncateAt.END);
         summary.setGravity(Gravity.CENTER_VERTICAL);
         summary.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        tinyArt=art(28);tinyArt.setImageResource(getResources().getIdentifier("luma","drawable",getPackageName()));
+        tinyArt=art(28);tinyArt.setVisibility(View.GONE);
         compact=new LinearLayout(this);compact.setGravity(Gravity.CENTER_VERTICAL);compact.setPadding(dp(3),0,dp(3),0);
         compact.setContentDescription("Ilha Luma. Toque ou segure para abrir.");
         compact.setFocusable(true);compact.setTooltipText("Toque ou segure para abrir a Ilha Luma");
         compact.addView(tinyArt,new LinearLayout.LayoutParams(dp(28),dp(28)));
         LinearLayout.LayoutParams titleLp=new LinearLayout.LayoutParams(0,dp(46),1);titleLp.leftMargin=dp(8);
         compact.addView(summary,titleLp);
+        idleHandle=new View(this);GradientDrawable idle=new GradientDrawable();idle.setColor(0x66ffffff);idle.setCornerRadius(dp(3));idleHandle.setBackground(idle);
+        compact.addView(idleHandle,new LinearLayout.LayoutParams(dp(24),dp(3)));
         compact.setOnClickListener(v -> toggleExpanded());
         compact.setOnLongClickListener(v -> {if(!expanded)toggleExpanded();return true;});
-        timerButton = text("Timer 5 min", 14);
-        timerButton.setOnClickListener(v -> {
-            endAt = endAt == 0 ? SystemClock.elapsedRealtime() + 5 * 60_000L : 0;
-            timerFinished = false;
-            update();
-        });
         playbackButton = text("Reproduzir", 14);
         playbackButton.setOnClickListener(v -> {
             // Re-resolve the session so a revoked grant or ended session does not control stale media.
@@ -398,33 +379,19 @@ public final class IslandService extends Service {
                 } else if (state != null) active.getTransportControls().play();
             } catch (RuntimeException unavailable) { update(); }
         });
-        pcButton = text("Monitor do PC", 14);
+        pcButton = text("▣",17);
+        pcButton.setContentDescription("Monitor do Luma Remote");
+        pcButton.setTooltipText("Monitor do Luma Remote");
+        pcButton.setFocusable(true);
         pcButton.setOnClickListener(v -> {
             try {
                 Intent target = new Intent().setClassName(this, getPackageName() + ".RemoteActivity")
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(target);
-                expanded = false;
-                adjust();
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(target);expanded=false;adjust();
             } catch (RuntimeException unavailable) {
-                Toast.makeText(this, "Monitor do PC indisponível nesta versão.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Não consegui abrir o Monitor do Luma Remote.", Toast.LENGTH_SHORT).show();
             }
         });
-        pcButton.setVisibility(View.GONE);
-        lyricsButton = text("Importar letra (.lrc)", 13);
-        lyricsButton.setOnClickListener(v -> {
-            try {
-                Intent add=new Intent().setClassName(this, getPackageName()+".LyricsActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                MediaMetadata m=controller==null?null:controller.getMetadata();
-                if(m!=null)add.putExtra("track",m.getString(MediaMetadata.METADATA_KEY_TITLE));
-                startActivity(add);
-                expanded = false;
-                adjust();
-            } catch (RuntimeException unavailable) {
-                Toast.makeText(this, "Importação indisponível nesta versão.", Toast.LENGTH_SHORT).show();
-            }
-        });
-        lyricsButton.setVisibility(View.GONE);
         lyrics = text("", 13);
         lyrics.setMaxLines(2);
         lyrics.setEllipsize(TextUtils.TruncateAt.END);
@@ -444,19 +411,13 @@ public final class IslandService extends Service {
         wide=getResources().getConfiguration().screenWidthDp>=700;
         LinearLayout mediaLane=new LinearLayout(this);mediaLane.setOrientation(LinearLayout.VERTICAL);
         mediaLane.setPadding(dp(14),dp(4),dp(14),dp(6));
-        artwork=new ArtPanel();mediaLane.setBackground(artwork);mediaLane.setClipToOutline(true);
+
         LinearLayout wordLane=new LinearLayout(this);wordLane.setOrientation(LinearLayout.VERTICAL);
         nowPlaying=new LinearLayout(this);nowPlaying.setOrientation(LinearLayout.VERTICAL);
         nowPlaying.setGravity(Gravity.START);nowPlaying.setPadding(0,0,0,dp(1));
         LinearLayout mediaTop=new LinearLayout(this);mediaTop.setGravity(Gravity.CENTER_VERTICAL);
-        outputName=text("Mídia",12);outputName.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        outputName.setSingleLine(true);outputName.setEllipsize(TextUtils.TruncateAt.END);
-        mediaTop.addView(outputName,new LinearLayout.LayoutParams(0,dp(38),1));
-        TextView out=text("Saída de mídia",12);
-        out.setPadding(dp(12),0,dp(12),0);out.setMinHeight(dp(38));out.setFocusable(true);
-        GradientDrawable outBg=new GradientDrawable();outBg.setColor(0x80000000);outBg.setCornerRadius(dp(18));out.setBackground(outBg);
-        out.setOnClickListener(v->{try{startActivity(new Intent(this,MediaOutputActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}catch(RuntimeException ignored){}});
-        mediaTop.addView(out,new LinearLayout.LayoutParams(-2,dp(38)));
+        mediaTop.addView(new View(this),new LinearLayout.LayoutParams(0,dp(38),1));
+        mediaTop.addView(pcButton,new LinearLayout.LayoutParams(dp(44),dp(44)));
         TextView close=text("×",19);close.setContentDescription("Recolher ilha");close.setMinHeight(dp(44));close.setOnClickListener(v->toggleExpanded());
         mediaTop.addView(close,new LinearLayout.LayoutParams(dp(37),dp(44)));
         nowPlaying.addView(mediaTop,new LinearLayout.LayoutParams(-1,dp(45)));
@@ -502,14 +463,7 @@ public final class IslandService extends Service {
         wordLane.setPadding(0,dp(7),0,dp(3));
         details.addView(mediaLane,new LinearLayout.LayoutParams(-1,-2));
         details.addView(wordLane,new LinearLayout.LayoutParams(-1,-2));
-        LinearLayout shortcuts=new LinearLayout(this);shortcuts.setGravity(Gravity.CENTER);timerButton.setTextSize(12);pcButton.setTextSize(12);lyricsButton.setTextSize(12);
-        lyricsButton.setText("Adicionar letra");
-        shortcuts.addView(timerButton,new LinearLayout.LayoutParams(0,-2,1));
-        shortcuts.addView(pcButton,new LinearLayout.LayoutParams(0,-2,1));
-        shortcuts.addView(lyricsButton,new LinearLayout.LayoutParams(0,-2,1));
-        details.addView(shortcuts);
         ui.addView(details);
-        timerButton.setVisibility(View.GONE);
         playbackButton.setVisibility(View.GONE);
         try {
             wm.addView(ui, layout());
@@ -522,7 +476,7 @@ public final class IslandService extends Service {
 
     private WindowManager.LayoutParams layout() {
         int max = Math.max(48, getResources().getConfiguration().screenWidthDp - 24);
-        int width = Math.min(max, expanded ? (wide?452:354) : (shownNotice!=null?225:controller!=null ? 208 : 150));
+        int width = Math.min(max, expanded ? (wide?452:354) : (shownNotice!=null?225:controller!=null ? 208 : 94));
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(dp(width),
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -535,7 +489,6 @@ public final class IslandService extends Service {
 
     private void toggleExpanded() {
         expanded = !expanded;
-        if (!expanded && timerFinished) timerFinished = false;
         adjust();
         update();
     }
@@ -547,10 +500,8 @@ public final class IslandService extends Service {
         final int fromHeight=Math.max(dp(46),active.getHeight());
         final int fromWidth=currentWidth<=0?layout().width:currentWidth;
         final boolean open=expanded;
+        final float fromArt=artwork.mix,toArt=open&&controller!=null?1f:0f;
         panel.animate().cancel();
-        timerButton.setVisibility(open?View.VISIBLE:View.GONE);
-        pcButton.setVisibility(open?View.VISIBLE:View.GONE);
-        lyricsButton.setVisibility(open?View.VISIBLE:View.GONE);
         panel.setVisibility(open?View.VISIBLE:View.GONE);
         preparingMotion=true;update();preparingMotion=false;
         final WindowManager.LayoutParams bounds=layout();
@@ -558,7 +509,7 @@ public final class IslandService extends Service {
         active.measure(View.MeasureSpec.makeMeasureSpec(finish,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
         final int toHeight=Math.max(dp(46),active.getMeasuredHeight());
         if(!android.animation.ValueAnimator.areAnimatorsEnabled()){
-            panel.setAlpha(1);resize(active,bounds,finish);return;
+            panel.setAlpha(1);artwork.setMix(toArt);resize(active,bounds,finish);return;
         }
         if(open){panel.setAlpha(0);panel.animate().alpha(1).setStartDelay(55).setDuration(170).start();}
         morph=android.animation.ValueAnimator.ofFloat(0,1);
@@ -567,13 +518,14 @@ public final class IslandService extends Service {
         morph.addUpdateListener(a->{
             if(active!=pill)return;
             float t=(Float)a.getAnimatedValue();
+            artwork.setMix(fromArt+(toArt-fromArt)*t);
             bounds.height=Math.round(fromHeight+(toHeight-fromHeight)*t);
             resize(active,bounds,Math.round(fromWidth+(finish-fromWidth)*t));
         });
         morph.addListener(new android.animation.AnimatorListenerAdapter(){
             @Override public void onAnimationEnd(android.animation.Animator a){
                 if(active!=pill)return;
-                panel.setAlpha(1);
+                panel.setAlpha(1);artwork.setMix(toArt);
                 bounds.height=WindowManager.LayoutParams.WRAP_CONTENT;resize(active,bounds,finish);
             }
         });
@@ -582,40 +534,34 @@ public final class IslandService extends Service {
     private void resize(LinearLayout active,WindowManager.LayoutParams bounds,int width){
         try {
             bounds.width=width;wm.updateViewLayout(active,bounds);currentWidth=width;
-            GradientDrawable bg=(GradientDrawable)active.getBackground();
-            bg.setCornerRadius(dp(24)+dp(14)*Math.max(0,Math.min(1,(width-dp(208))/(float)dp(146))));
+            artwork.radius=dp(23)+dp(13)*Math.max(0,Math.min(1,(width-dp(208))/(float)dp(146)));
+            artwork.invalidateSelf();active.invalidateOutline();
         } catch(RuntimeException unavailable){stopSelf();}
     }
 
-    private String outputLabel(){
-        try {
-            android.media.MediaRouter2 router=android.media.MediaRouter2.getInstance(this);
-            java.util.List<android.media.MediaRoute2Info> routes=router.getSystemController().getSelectedRoutes();
-            if(routes.size()==1){CharSequence name=routes.get(0).getName();if(name!=null&&name.length()>0)return name.toString();}
-        }catch(RuntimeException ignored){}
-        return "Mídia";
-    }
     private class ArtPanel extends android.graphics.drawable.Drawable {
         final android.graphics.Paint paint=new android.graphics.Paint(3);
         android.graphics.Bitmap art;
+        float mix=0f, radius=dp(23);
+        void setMix(float x){if(Math.abs(mix-x)<.005f)return;mix=x;invalidateSelf();}
         void setArt(android.graphics.Bitmap a){art=a;invalidateSelf();}
         int accent(){
             try{int c=art.getPixel(art.getWidth()/2,art.getHeight()/2);return Color.rgb((Color.red(c)+510)/3,(Color.green(c)+510)/3,(Color.blue(c)+510)/3);}
             catch(RuntimeException e){return 0xffb4d2ff;}
         }
         @Override public void draw(android.graphics.Canvas c){
-            android.graphics.Rect b=getBounds();float rad=dp(24);android.graphics.RectF rect=new android.graphics.RectF(b);
+            android.graphics.Rect b=getBounds();float rad=radius;android.graphics.RectF rect=new android.graphics.RectF(b);
             paint.setShader(null);paint.setColor(Color.BLACK);c.drawRoundRect(rect,rad,rad,paint);
-            if(art==null||art.isRecycled()||b.isEmpty())return;
+            if(art==null||art.isRecycled()||b.isEmpty()||mix<=0)return;
             android.graphics.Path cut=new android.graphics.Path();cut.addRoundRect(rect,rad,rad,android.graphics.Path.Direction.CW);
             int s=c.save();c.clipPath(cut);
             float scale=Math.max(b.width()/(float)art.getWidth(),b.height()/(float)art.getHeight());
             float x=b.exactCenterX()-art.getWidth()*scale/2f,y=b.exactCenterY()-art.getHeight()*scale/2f;
-            paint.setColor(Color.WHITE);c.drawBitmap(art,null,new android.graphics.RectF(x,y,x+art.getWidth()*scale,y+art.getHeight()*scale),paint);
-            paint.setShader(new android.graphics.LinearGradient(b.left,b.top,b.right,b.bottom,new int[]{0x90000000,0x68000000,0xbf000000},null,android.graphics.Shader.TileMode.CLAMP));
+            paint.setColor(Color.WHITE);paint.setAlpha(Math.round(mix*255));c.drawBitmap(art,null,new android.graphics.RectF(x,y,x+art.getWidth()*scale,y+art.getHeight()*scale),paint);
+            paint.setAlpha(255);paint.setShader(new android.graphics.LinearGradient(b.left,b.top,b.right,b.bottom,new int[]{0x90000000,0x68000000,0xbf000000},null,android.graphics.Shader.TileMode.CLAMP));
             c.drawRect(rect,paint);paint.setShader(null);c.restoreToCount(s);
         }
-        @Override public void getOutline(android.graphics.Outline outline){outline.setRoundRect(getBounds(),dp(24));}
+        @Override public void getOutline(android.graphics.Outline outline){outline.setRoundRect(getBounds(),radius);}
         @Override public void setAlpha(int alpha){}
         @Override public void setColorFilter(android.graphics.ColorFilter filter){}
         @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
@@ -623,6 +569,14 @@ public final class IslandService extends Service {
     private class WaveTrack extends android.graphics.drawable.Drawable {
         final android.graphics.Paint ink=new android.graphics.Paint(3);
         int tint=0xffbbdcff;
+        private boolean moving;
+        private final Runnable pulse=new Runnable(){public void run(){
+            if(!moving)return;invalidateSelf();scheduleSelf(this,SystemClock.uptimeMillis()+42);
+        }};
+        void setMoving(boolean on){
+            if(on==moving)return;moving=on;unscheduleSelf(pulse);invalidateSelf();
+            if(on)scheduleSelf(pulse,SystemClock.uptimeMillis()+42);
+        }
         @Override protected boolean onLevelChange(int level){invalidateSelf();return true;}
         @Override public int getIntrinsicHeight(){return dp(19);}
         @Override public void draw(android.graphics.Canvas c){
@@ -635,9 +589,15 @@ public final class IslandService extends Service {
             if(end-left<dp(32))return;
             android.graphics.Path shape=new android.graphics.Path();
             shape.moveTo(left,y);
-            float peak=left+(end-left)*.42f;
-            shape.cubicTo(left+(end-left)*.2f,y,peak-dp(9),y-dp(7),peak,y-dp(7));
-            shape.cubicTo(peak+dp(12),y-dp(7),end-dp(10),y,end,y);shape.close();
+            double phase=moving?SystemClock.uptimeMillis()*0.0048:0d;
+            float span=end-left;
+            for(int j=1;j<=40;j++){
+                float t=j/40f;
+                float envelope=(float)Math.pow(Math.sin(Math.PI*t),1.45);
+                float height=dp(8)*envelope*(.64f+.36f*(float)Math.sin(t*12-phase));
+                shape.lineTo(left+span*t,y-height);
+            }
+            shape.lineTo(end,y);shape.close();
             c.drawPath(shape,ink);
         }
         @Override public void setAlpha(int alpha){ink.setAlpha(alpha);}
@@ -681,6 +641,7 @@ public final class IslandService extends Service {
         if(morph!=null){morph.removeAllListeners();morph.cancel();morph=null;}
         if(details!=null)details.animate().cancel();
         if(noticeBubble!=null)noticeBubble.animate().cancel();
+        if(wave!=null)wave.setMoving(false);
         if (pill != null) {
             try { wm.removeViewImmediate(pill); } catch (RuntimeException ignored) {}
             pill = null;
@@ -692,7 +653,7 @@ public final class IslandService extends Service {
         running = false;
         handler.removeCallbacksAndMessages(null);
         if (receiveScreenEvents) unregisterReceiver(screenEvents);
-        IslandNotifications.clear();
+        IslandNotifications.clear();AutoLyrics.cancelPending();
         removePill();
         controller = null;
         stopForeground(STOP_FOREGROUND_REMOVE);

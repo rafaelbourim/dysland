@@ -11,7 +11,8 @@ import java.util.Locale;
 public final class MonitorActivity extends Activity implements SurfaceHolder.Callback {
     private EditText host,port,id,pin;
     private TextView status;
-    private Button button;
+    private Button button, forget;
+    private boolean pairedOnOpen, attemptedAutomatic;
     private Switch pointerSwitch,zoomSwitch;
     private LinearLayout zoomControls;
     private Button zoomOut,zoomFit,zoomIn;
@@ -47,11 +48,21 @@ public final class MonitorActivity extends Activity implements SurfaceHolder.Cal
         TextView title=new TextView(this);title.setText("Luma Monitor · Wi-Fi");title.setTextSize(23);title.setTextColor(Color.WHITE);
         shell.addView(title);
         status=new TextView(this);status.setTextColor(Color.rgb(164,199,231));status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        status.setText("Monitor experimental. Informe os dados do serviço de Monitor do PC.");shell.addView(status);
+        status.setText("Primeiro pareamento: use os dados exibidos pelo serviço de Monitor do Luma no PC.");shell.addView(status);
         ScrollView scroll=new ScrollView(this);form=new LinearLayout(this);form.setOrientation(1);scroll.addView(form);
         shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        host=field("Endereço do serviço de Monitor",false);port=field("Porta do Monitor (não é a porta do controle)",true);
-        id=field("ID do Monitor · 32 caracteres hex",false);pin=field("SHA-256 do certificado do Monitor",false);
+        host=field("Endereço do PC",false);port=field("Porta do Monitor",true);
+        id=field("ID do host do Luma",false);pin=field("Impressão digital do certificado (SHA-256)",false);
+        android.content.SharedPreferences pair=getSharedPreferences("monitor_pair_v1",MODE_PRIVATE);
+        pairedOnOpen=pair.getBoolean("verified",false);
+        port.setText(pair.getString("port","43971"));
+        if(pairedOnOpen){host.setText(pair.getString("host",""));id.setText(pair.getString("id",""));pin.setText(pair.getString("fingerprint",""));}
+        forget=new Button(this);forget.setText("Esquecer PC pareado");forget.setVisibility(pairedOnOpen?View.VISIBLE:View.GONE);
+        forget.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Esquecer este PC?").setNegativeButton("Cancelar",null).setPositiveButton("Esquecer",(d,b)->{
+            pair.edit().clear().apply();pairedOnOpen=false;host.setText("");id.setText("");pin.setText("");port.setText("43971");forget.setVisibility(View.GONE);
+            status.setText("Primeiro pareamento: use os dados do serviço de Monitor do PC.");
+        }).show());
+        form.addView(forget);
         stage=new FrameLayout(this);stage.setBackgroundColor(Color.BLACK);shell.addView(stage,new LinearLayout.LayoutParams(-1,0,1));stage.setVisibility(View.GONE);
         stage.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fit());
         stage.setOnTouchListener((v,event)->localZoom&&touchZoom(event));
@@ -95,6 +106,13 @@ public final class MonitorActivity extends Activity implements SurfaceHolder.Cal
             return writable&&stream!=null&&stream.pointer(phase,x,y,wheel);
         },ViewConfiguration.get(this).getScaledTouchSlop());
     }
+    @Override public void onPostResume(){
+        super.onPostResume();
+        if(pairedOnOpen&&!attemptedAutomatic&&!active){
+            attemptedAutomatic=true;
+            button.post(()->{if(!isFinishing()&&!active&&pairedOnOpen){status.setText("Conectando ao PC pareado…");start();}});
+        }
+    }
     private EditText field(String hint,boolean numeric){
         EditText e=new EditText(this);e.setHint(hint);e.setContentDescription(hint);e.setSingleLine();e.setTextColor(Color.WHITE);
         e.setHintTextColor(Color.LTGRAY);e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
@@ -128,12 +146,16 @@ public final class MonitorActivity extends Activity implements SurfaceHolder.Cal
         Thread worker=new Thread(()->{
             try(MonitorDecoder decoder=new MonitorDecoder(surface,()->ui(generation,()->{
                 status.setText("Tela do PC · toque desligado até você ativar");
+                getSharedPreferences("monitor_pair_v1",MODE_PRIVATE).edit()
+                    .putString("host",wire.host).putString("port",String.valueOf(wire.port))
+                    .putString("id",wire.hostId).putString("fingerprint",wire.pin).putBoolean("verified",true).apply();
+                pairedOnOpen=true;forget.setVisibility(View.VISIBLE);
                 videoReady=true;pointerSwitch.setVisibility(View.VISIBLE);zoomSwitch.setVisibility(View.VISIBLE);
             }),
                     (width,height)->ui(generation,()->{w=width;h=height;fit();}))){
                 wire.run(decoder::video);
             }catch(Exception failure){
-                ui(generation,()->stop("Sem vídeo. Confira a identidade do PC, a porta e o serviço de Monitor."));
+                ui(generation,()->stop("Sem vídeo. Verifique se o PC está na mesma rede e o serviço Monitor do Luma está em execução. O serviço de status do Windows não transmite imagem."));
             }finally{wire.close();}
         },"luma-monitor");
         worker.start();

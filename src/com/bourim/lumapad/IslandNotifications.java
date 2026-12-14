@@ -14,11 +14,12 @@ import android.service.notification.StatusBarNotification;
  */
 public final class IslandNotifications extends NotificationListenerService {
     private static final String PREFS = "island_opt_in";
-    private static final String KEY = "ping_package";
+    private static final String KEY = "ping_package_v2";
+    static final String ALL = "*";
     private static volatile String lastPackage;
     private static volatile long lastAt;
 
-    /** Null or empty disables previews. The caller presents a user-picked app, never a wildcard. */
+    /** Empty disables notices. ALL receives generic notices across apps when Android permission is granted. */
     public static void setPreviewPackage(Context context, String packageName) {
         context.getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putString(KEY, packageName == null ? "" : packageName).apply();
@@ -26,13 +27,13 @@ public final class IslandNotifications extends NotificationListenerService {
     }
 
     public static String getPreviewPackage(Context context) {
-        return context.getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY, "");
+        return context.getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY, ALL);
     }
 
     public static String recentPreviewPackage(Context context) {
         String p = lastPackage;
-        return p != null && p.equals(getPreviewPackage(context))
-                && SystemClock.elapsedRealtime() - lastAt <= 7000 ? p : null;
+        String mode=getPreviewPackage(context);
+        return p!=null && (ALL.equals(mode)||p.equals(mode)) && SystemClock.elapsedRealtime()-lastAt<=7000 ? p:null;
     }
 
     public static void clear() { lastPackage = null; lastAt = 0L; }
@@ -43,7 +44,8 @@ public final class IslandNotifications extends NotificationListenerService {
         if (event == null || !IslandService.isRunning()) return;
         String own = getPackageName();
         String incoming = event.getPackageName();
-        if (own.equals(incoming) || !incoming.equals(getPreviewPackage(this))) return;
+        String mode=getPreviewPackage(this);
+        if (incoming==null || own.equals(incoming) || !(ALL.equals(mode)||incoming.equals(mode))) return;
         KeyguardManager guard = getSystemService(KeyguardManager.class);
         PowerManager power = getSystemService(PowerManager.class);
         if (guard == null || guard.isKeyguardLocked() || power == null || !power.isInteractive()) return;

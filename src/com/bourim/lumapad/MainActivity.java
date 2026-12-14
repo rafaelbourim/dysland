@@ -1,10 +1,8 @@
 package com.bourim.lumapad;
 
-import android.Manifest;
 import android.animation.ValueAnimator;
 import android.app.*;
 import android.content.*;
-import android.content.pm.*;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -12,7 +10,6 @@ import android.provider.Settings;
 import android.view.*;
 import android.view.animation.PathInterpolator;
 import android.widget.*;
-import java.util.*;
 
 public class MainActivity extends Activity {
     static final int WHITE=0xffeff7fb, MUTED=0xffa8bfd0;
@@ -60,9 +57,9 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams tagLayout=new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL|Gravity.TOP);tagLayout.topMargin=dp(13);stage.addView(tag,tagLayout);
         preview=new LinearLayout(this);preview.setGravity(Gravity.CENTER);preview.setOrientation(LinearLayout.VERTICAL);preview.setPadding(dp(9),0,dp(9),0);preview.setBackground(surface(0xff080c10,0xff141d25,24,0xff344452));
         FrameLayout.LayoutParams pill=new FrameLayout.LayoutParams(dp(126),-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);pill.topMargin=dp(36);stage.addView(preview,pill);
-        summary=text("●   Luma",14,WHITE);summary.setGravity(Gravity.CENTER);summary.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        summary=text("Amostra de faixa",14,WHITE);summary.setGravity(Gravity.CENTER);summary.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         preview.addView(summary,new LinearLayout.LayoutParams(-1,dp(42)));
-        lab=text("Timer  ·  Mídia  ·  Monitor",12,0xffbed9e6);lab.setGravity(Gravity.CENTER);lab.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        lab=text("Prévia · sem reprodução real",12,0xffbed9e6);lab.setGravity(Gravity.CENTER);lab.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         preview.addView(lab,new LinearLayout.LayoutParams(-1,dp(27)));lab.setVisibility(View.GONE);
         preview.setContentDescription("Prévia da ilha. Toque ou segure para expandir.");preview.setFocusable(true);
         preview.setOnClickListener(v->setPreview(!expanded));preview.setOnLongClickListener(v->{if(!expanded)setPreview(true);return true;});
@@ -74,11 +71,10 @@ public class MainActivity extends Activity {
             else {pane.postDelayed(this::update,300);pane.postDelayed(this::update,900);}
         });add(toggle,16);
         add(action("Permitir mídia e avisos",false,this::explainAccess),11);
-        add(action("Escolher app para avisos",false,this::chooseNotice),7);
+        add(action("Avisos de todos os apps",false,this::chooseNotice),7);
+        add(action("Letras automáticas",false,this::autoLyrics),7);
         add(action("Importar letra (.lrc)",false,()->startActivity(new Intent(this,LyricsActivity.class))),7);
         add(action("Monitor do PC",false,()->startActivity(new Intent(this,RemoteActivity.class))),7);
-        if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
-            add(action("Receber aviso de fim do timer",false,()->requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},471)),7);
         setContentView(scroll);
         scroll.requestApplyInsets();update();
     }
@@ -88,11 +84,10 @@ public class MainActivity extends Activity {
         state.setText(on?"Ativa sobre outros apps":grant?"Pronta para ativar":"Desativada · a prévia não precisa de permissões");
         toggle.setText(on?"Desativar ilha":"Ativar ilha");
     }
-    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==471)build();}
     void setPreview(boolean open){
         expanded=open;
         if(animation!=null){animation.removeAllListeners();animation.cancel();}
-        summary.setText(open?"Luma Pad":"●   Luma");
+        summary.setText(open?"Reprodução":"Amostra de faixa");
         longHint.setVisibility(open?View.INVISIBLE:View.VISIBLE);
         lab.setVisibility(open?View.VISIBLE:View.GONE);
         preview.setContentDescription(open?"Prévia da ilha expandida. Toque para recolher.":"Prévia da ilha. Toque ou segure para expandir.");
@@ -105,26 +100,21 @@ public class MainActivity extends Activity {
     void resizePreview(int w){ViewGroup.LayoutParams p=preview.getLayoutParams();p.width=w;preview.setLayoutParams(p);}
     void explainAccess(){
         new AlertDialog.Builder(this).setTitle("Mídia e avisos opcionais")
-                .setMessage("O Android oferece acesso às sessões de música por meio do acesso às notificações. A Ilha usa a faixa e os controles do player. Para avisos, mostra só o nome do app que você escolher, sem ler ou guardar mensagens. O timer funciona sem esse acesso.")
+                .setMessage("O Android oferece acesso às sessões de música por meio do acesso às notificações. A Ilha usa a faixa e os controles do player. Quando os avisos estiverem ativos, a cápsula mostra de qual app veio a notificação, sem ler ou guardar a mensagem. A prévia funciona sem esse acesso.")
                 .setNegativeButton("Cancelar",null).setPositiveButton("Abrir ajustes",(a,b)->IslandService.openMediaSettings(this)).show();
     }
+    void autoLyrics(){
+        final boolean on=AutoLyrics.isEnabled(this);
+        new AlertDialog.Builder(this).setTitle("Letras automáticas")
+          .setMessage(on?"O Luma Pad usa o LRCLIB para buscar letras sincronizadas.":"Ao ativar, o Luma Pad envia título, artista, álbum e duração da faixa ao LRCLIB, quando você expande a ilha. Não envia áudio nem dados de conta. Se não achar uma letra sincronizada, não mostra aviso.")
+          .setNegativeButton("Cancelar",null)
+          .setPositiveButton(on?"Desativar":"Ativar",(d,b)->AutoLyrics.setEnabled(this,!on)).show();
+    }
     void chooseNotice(){
-        PackageManager pm=getPackageManager();Intent query=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        TreeMap<String,String> labels=new TreeMap<>();HashSet<String> seen=new HashSet<>();
-        for(ResolveInfo r:pm.queryIntentActivities(query,0)){
-            if(r.activityInfo==null)continue;String pkg=r.activityInfo.packageName;
-            if(pkg==null||pkg.equals(getPackageName())||!seen.add(pkg))continue;
-            CharSequence label;try{label=r.loadLabel(pm);}catch(RuntimeException e){label=pkg;}
-            String key=(label==null?pkg:label.toString());if(labels.containsKey(key))key+=" · "+pkg;
-            labels.put(key,pkg);
-        }
-        ArrayList<CharSequence> names=new ArrayList<>();ArrayList<String> pkgs=new ArrayList<>();
-        names.add("Desativar avisos");pkgs.add("");int selected=0;
-        String current=IslandNotifications.getPreviewPackage(this);
-        for(Map.Entry<String,String> e:labels.entrySet()){if(e.getValue().equals(current))selected=names.size();names.add(e.getKey());pkgs.add(e.getValue());}
-        new AlertDialog.Builder(this).setTitle("Qual app pode avisar na ilha?").setSingleChoiceItems(names.toArray(new CharSequence[0]),selected,(dialog,index)->{
-            IslandNotifications.setPreviewPackage(this,pkgs.get(index));dialog.dismiss();
-            Toast.makeText(this,index==0?"Avisos desativados":"A ilha só vai mostrar o nome desse app.",Toast.LENGTH_SHORT).show();
-        }).setNegativeButton("Fechar",null).show();
+        final boolean all=IslandNotifications.ALL.equals(IslandNotifications.getPreviewPackage(this));
+        new AlertDialog.Builder(this).setTitle("Avisos na ilha")
+          .setMessage("Mostra qual app enviou um aviso, sem texto da mensagem. Precisa do acesso a notificações do Android.")
+          .setNegativeButton("Fechar",null)
+          .setPositiveButton(all?"Desativar":"Ativar para todos",(d,b)->IslandNotifications.setPreviewPackage(this,all?"":IslandNotifications.ALL)).show();
     }
 }

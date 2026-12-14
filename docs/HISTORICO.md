@@ -7,3 +7,4 @@ As versões anteriores foram recuperadas do desenvolvimento local. Cada etiqueta
 | 0.1 | Protótipo inicial da Ilha |
 | 0.1.1 | Revisão do protótipo inicial |
 | 0.2 | Evolução da interface e integração de mídia |
+| 0.3 | Nova base do reprodutor da Ilha |
