@@ -17,3 +17,4 @@ As versões anteriores foram recuperadas do desenvolvimento local. Cada etiqueta
 | 0.3.7 | Desfoque aplicado aos próprios glifos |
 | 0.3.8 | Fundo contínuo na cápsula |
 | 0.3.9 | Player central enquanto as letras carregam |
+| 0.4.0 | Busca de letras reconhece mais edições da faixa |

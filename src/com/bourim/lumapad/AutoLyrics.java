@@ -136,7 +136,7 @@ public final class AutoLyrics {
                     +"&duration="+String.format(Locale.ROOT,"%.3f",duration/1000.0),MAX_GET,permitted);
             if(exact.code==200){
                 LyricMatch.Record record=record(new JSONObject(exact.body));
-                if(SyncedLrc.exact(title,artist,album,duration,record.title,record.artist,record.album,record.seconds)){
+                if(LyricMatch.exactRecord(title,artist,album,duration,record)){
                     if(record.instrumental)return new Reply(null,MISS,0);
                     SyncedLrc cues=record.cues(duration);
                     if(cues!=null)return new Reply(cues,SUCCESS,0);
@@ -149,7 +149,10 @@ public final class AutoLyrics {
             if(!permitted.getAsBoolean())return new Reply(null,TRANSIENT,0);
             Thread.sleep(450);
         }
-        HttpResult candidates=fetch("/api/search"+identity,MAX_SEARCH,permitted);
+        String first=LyricMatch.firstArtist(artist);
+        String fallbackIdentity=first.isEmpty()||first.equals(artist)?identity:
+                "?track_name="+enc(title)+"&artist_name="+enc(first);
+        HttpResult candidates=fetch("/api/search"+fallbackIdentity,MAX_SEARCH,permitted);
         if(candidates.code!=200)return noResult(candidates);
         JSONArray json=new JSONArray(candidates.body);
         if(json.length()>20)return new Reply(null,MISS,0);
