@@ -55,6 +55,31 @@ public final class ArtworkOpacitySmoke {
       }
     }finally{hook.destroy();}
   }
+  @Test public void lightThemeShowsAlbumColorsAndStaysReadableOnBlackArtwork() throws Exception {
+    org.robolectric.android.controller.ServiceController<IslandService> hook=Robolectric.buildService(IslandService.class).create();
+    try{
+      ReflectionHelpers.setField(hook.get(),"lightIsland",true);
+      Drawable panel=(Drawable)ReflectionHelpers.callConstructor(Class.forName("com.bourim.lumapad.IslandService$ArtPanel"),
+          ReflectionHelpers.ClassParameter.from(IslandService.class,hook.get()));
+      panel.setBounds(0,0,300,150);
+      Bitmap cover=Bitmap.createBitmap(40,40,Bitmap.Config.ARGB_8888);
+      Bitmap canvas=Bitmap.createBitmap(300,150,Bitmap.Config.ARGB_8888);
+      cover.eraseColor(Color.BLACK);
+      ReflectionHelpers.setField(panel,"art",cover);
+      ReflectionHelpers.setField(panel,"mix",1f);
+      panel.draw(new Canvas(canvas));
+      for(int x=50;x<=250;x+=10)for(int y=20;y<=130;y+=10){
+        int bg=canvas.getPixel(x,y);
+        Assert.assertEquals(255,Color.alpha(bg));
+        Assert.assertTrue((Color.luminance(bg)+.05)/(Color.luminance(IslandTheme.DARK_SECONDARY)+.05)>=4.5);
+      }
+      cover.eraseColor(0xffdc301c);int warm=pixel(panel,Color.BLACK);
+      cover.eraseColor(0xff125bd9);int cool=pixel(panel,Color.BLACK);
+      Assert.assertTrue(Color.red(warm)-Color.red(cool)>50);
+      Assert.assertTrue(Color.blue(cool)-Color.blue(warm)>50);
+      Assert.assertEquals(cool,pixel(panel,Color.RED));
+    }finally{hook.destroy();}
+  }
   private int pixel(Drawable panel,int backing){
     Bitmap b=Bitmap.createBitmap(300,150,Bitmap.Config.ARGB_8888);b.eraseColor(backing);
     panel.draw(new Canvas(b));return b.getPixel(144,80);

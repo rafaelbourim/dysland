@@ -1151,10 +1151,15 @@ public final class IslandService extends Service {
             // Full, opaque base. Opacity belongs to the artwork over black, not to the window.
             c.drawRoundRect(rect,rad,rad,paint);
             float coverage=art!=null?(previous!=null?1f:cross):(1f-cross);
-            int layer=c.saveLayerAlpha(rect,Math.round(mix*(lightIsland?65:LyricMotionStyle.artImageAttenuation(mix,coverage))));
+            int layer=c.saveLayerAlpha(rect,Math.round(mix*(lightIsland?160:LyricMotionStyle.artImageAttenuation(mix,coverage))));
             if(previous!=null)drawCropped(c,previous,b,art==null?1-cross:1f);
             if(art!=null)drawCropped(c,art,b,cross);
-            paint.setAlpha(255);paint.setShader(new android.graphics.LinearGradient(b.left,b.top,b.right,b.bottom,new int[]{0x98000000,0x53000000,0x7e000000},null,android.graphics.Shader.TileMode.CLAMP));
+            // A single light veil preserves cover details and colored highlights without
+            // individual plates. Even a black cover leaves a light base for dark letters.
+            int[] veil=lightIsland?new int[]{0x78ffffff,0x66ffffff,0x70ffffff}
+                    :new int[]{0x98000000,0x53000000,0x7e000000};
+            paint.setAlpha(255);
+            paint.setShader(new android.graphics.LinearGradient(b.left,b.top,b.right,b.bottom,veil,null,android.graphics.Shader.TileMode.CLAMP));
             c.drawRect(rect,paint);paint.setShader(null);
             c.restoreToCount(layer);c.restoreToCount(s);edge(c,rect,rad);
         }
