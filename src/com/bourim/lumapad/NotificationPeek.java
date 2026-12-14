@@ -41,8 +41,7 @@ final class NotificationPeek {
     }
     private void create(){
         LinearLayout v=new LinearLayout(app);v.setOrientation(LinearLayout.VERTICAL);v.setPadding(dp(10),dp(8),dp(14),dp(8));v.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff162637,0xff080d15});
-        g.setCornerRadius(dp(19));g.setStroke(dp(1),0x70597c9d);v.setBackground(g);v.setClipToOutline(true);v.setElevation(dp(4));
+        v.setClipToOutline(true);v.setElevation(dp(4));
         LinearLayout header=new LinearLayout(app);header.setGravity(Gravity.CENTER_VERTICAL);
         icon=new ImageView(app);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);header.addView(icon,new LinearLayout.LayoutParams(dp(21),dp(21)));
         name=new TextView(app);name.setTextColor(0xffeff5fc);name.setTextSize(12);name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.END);name.setGravity(Gravity.CENTER_VERTICAL);name.setPadding(0,0,0,0);name.setIncludeFontPadding(false);
@@ -52,8 +51,17 @@ final class NotificationPeek {
         body=new TextView(app);body.setTextColor(0xffd9e6f4);body.setTextSize(13);body.setIncludeFontPadding(false);body.setHorizontallyScrolling(false);body.setPadding(0,0,0,0);body.setMaxLines(9);body.setEllipsize(TextUtils.TruncateAt.END);body.setVisibility(View.GONE);
         LinearLayout.LayoutParams detail=new LinearLayout.LayoutParams(-1,-2);
         detail.topMargin=dp(5);v.addView(body,detail);
-        v.setFocusable(true);v.setOnClickListener(w->reveal());bubble=v;
+        v.setFocusable(true);v.setOnClickListener(w->reveal());bubble=v;applyPalette();
         try{manager.addView(v,layout());}catch(RuntimeException e){bubble=null;}
+    }
+    void applyPalette(){
+        if(bubble==null)return;
+        boolean light=IslandTheme.light(app);
+        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,light
+                ?new int[]{IslandTheme.PAPER,0xffe1eaf3}:new int[]{0xff162637,0xff080d15});
+        g.setCornerRadius(dp(19));g.setStroke(dp(1),light?0x55273948:0x70597c9d);bubble.setBackground(g);
+        name.setTextColor(light?IslandTheme.INK:0xffeff5fc);
+        body.setTextColor(light?IslandTheme.DARK_SECONDARY:0xffd9e6f4);
     }
     private void reveal(){
         if(!IslandNotifications.unlocked(app)||bubble==null){hide(false);return;}

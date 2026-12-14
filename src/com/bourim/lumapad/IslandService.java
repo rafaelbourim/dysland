@@ -62,6 +62,7 @@ public final class IslandService extends Service {
     private ImageView tinyArt;
     private ArtPanel artwork;
     private WaveTrack wave;
+    private boolean lightIsland;
     private TextView trackTitle, trackArtist, playedAt, lengthLabel, lyricPrevious, lyricNext;
     private NotificationPeek notices;
     private View idleHandle;
@@ -241,6 +242,7 @@ public final class IslandService extends Service {
             return;
         }
         if (pill == null && !makePill()) return;
+        if(lightIsland!=IslandTheme.light(this))applyPalette();
         MediaController newSession=findSession();
         if(newSession!=null){visualController=newSession;lastSessionAt=SystemClock.elapsedRealtime();}
         else if(SystemClock.elapsedRealtime()-lastSessionAt>1000 || !mediaGranted())visualController=null;
@@ -392,7 +394,7 @@ public final class IslandService extends Service {
     }
     private void setCover(android.graphics.Bitmap next){
         android.graphics.Bitmap old=recentCover;recentCover=next;artwork.setArt(next);
-        int accent=next==null?0xffb4d2ff:artwork.accent();
+        int accent=lightIsland?IslandTheme.LIGHT_ACCENT:next==null?0xffb4d2ff:artwork.accent();
         wave.tint=accent;wave.invalidateSelf();
         progress.setThumbTintList(android.content.res.ColorStateList.valueOf(accent));
         if(next==null){tinyArt.setImageDrawable(null);return;}
@@ -607,7 +609,7 @@ public final class IslandService extends Service {
     private void styleLyric(TextView line,boolean active){
         line.setTextSize(lyricBaseSp(active));
         line.setTypeface(Typeface.DEFAULT,active?Typeface.BOLD:Typeface.NORMAL);
-        line.setTextColor(active?Color.WHITE:0xffc3c1c7);
+        line.setTextColor(active?(lightIsland?IslandTheme.INK:Color.WHITE):(lightIsland?IslandTheme.DARK_SECONDARY:0xffc3c1c7));
         line.setShadowLayer(0,0,0,0);
     }
     private long position(PlaybackState state,boolean playing){
@@ -959,6 +961,7 @@ public final class IslandService extends Service {
             button.setOnFocusChangeListener((v,focused)->v.setAlpha(focused&&!v.isInTouchMode()?.74f:1f));
         }
         playbackButton.setVisibility(View.GONE);
+        applyPalette();
         try {
             wm.addView(ui, layout());
             pill = ui;
@@ -968,6 +971,26 @@ public final class IslandService extends Service {
         } catch (RuntimeException unavailable) { stopSelf(); return false; }
     }
 
+    private void applyPalette(){
+        lightIsland=IslandTheme.light(this);
+        int strong=lightIsland?IslandTheme.INK:Color.WHITE;
+        int subtle=lightIsland?IslandTheme.DARK_SECONDARY:0xffd3d0d2;
+        for(TextView label:new TextView[]{summary,trackTitle})label.setTextColor(strong);
+        for(TextView label:new TextView[]{trackArtist,playedAt,lengthLabel})label.setTextColor(subtle);
+        TextView[] slots={lyricPrevious,lyrics,lyricNext};
+        for(int i=0;i<slots.length;i++)slots[i].setTextColor(i==activeLyricSlot?strong:lightIsland?subtle:0xffc3c1c7);
+        for(TextView ghost:lyricGhosts)ghost.setTextColor(subtle);
+        for(ImageButton button:new ImageButton[]{shuffleButton,saveButton,previousButton,nextButton,playbackButton,pcButton,spotifyButton}){
+            button.setImageTintList(lightIsland?android.content.res.ColorStateList.valueOf(IslandTheme.INK):null);
+        }
+        ((GradientDrawable)idleHandle.getBackground()).setColor(lightIsland?0x8a354758:0x66ffffff);
+        int accent=lightIsland?IslandTheme.LIGHT_ACCENT:recentCover==null?0xffb4d2ff:artwork.accent();
+        wave.tint=accent;wave.invalidateSelf();
+        progress.setThumbTintList(android.content.res.ColorStateList.valueOf(accent));
+        monitorPanel.applyPalette(lightIsland);
+        if(notices!=null)notices.applyPalette();
+        artwork.invalidateSelf();
+    }
     private WindowManager.LayoutParams layout() {
         int max = Math.max(48, getResources().getConfiguration().screenWidthDp - 24);
         int width = Math.min(max, expanded ? (monitorMode?(wide?452:354):(wide?500:386)) : (controller!=null ? 208 : 94));
@@ -1121,19 +1144,28 @@ public final class IslandService extends Service {
         @Override public void draw(android.graphics.Canvas c){
             android.graphics.Rect b=getBounds();float rad=radius;android.graphics.RectF rect=new android.graphics.RectF(b);
             boolean hasArt=(art!=null||previous!=null)&&!b.isEmpty()&&mix>0;
-            paint.setShader(null);paint.setColor(Color.BLACK);
-            if(!hasArt){c.drawRoundRect(rect,rad,rad,paint);return;}
+            paint.setShader(null);paint.setColor(lightIsland?IslandTheme.PAPER:Color.BLACK);
+            if(!hasArt){c.drawRoundRect(rect,rad,rad,paint);edge(c,rect,rad);return;}
             android.graphics.Path cut=new android.graphics.Path();cut.addRoundRect(rect,rad,rad,android.graphics.Path.Direction.CW);
             int s=c.save();c.clipPath(cut);
             // Full, opaque base. Opacity belongs to the artwork over black, not to the window.
             c.drawRoundRect(rect,rad,rad,paint);
             float coverage=art!=null?(previous!=null?1f:cross):(1f-cross);
-            int layer=c.saveLayerAlpha(rect,Math.round(mix*LyricMotionStyle.artImageAttenuation(mix,coverage)));
+            int layer=c.saveLayerAlpha(rect,Math.round(mix*(lightIsland?65:LyricMotionStyle.artImageAttenuation(mix,coverage))));
             if(previous!=null)drawCropped(c,previous,b,art==null?1-cross:1f);
             if(art!=null)drawCropped(c,art,b,cross);
             paint.setAlpha(255);paint.setShader(new android.graphics.LinearGradient(b.left,b.top,b.right,b.bottom,new int[]{0x98000000,0x53000000,0x7e000000},null,android.graphics.Shader.TileMode.CLAMP));
             c.drawRect(rect,paint);paint.setShader(null);
-            c.restoreToCount(layer);c.restoreToCount(s);
+            c.restoreToCount(layer);c.restoreToCount(s);edge(c,rect,rad);
+        }
+        private void edge(android.graphics.Canvas c,android.graphics.RectF rect,float radius){
+            float half=Math.max(1f,dp(1f))*.5f;
+            rect.inset(half,half);
+            if(rect.isEmpty())return;
+            paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeWidth(half*2);
+            paint.setColor(lightIsland?0x59273948:0x578ba7c0);
+            c.drawRoundRect(rect,Math.max(0,radius-half),Math.max(0,radius-half),paint);
+            paint.setStyle(android.graphics.Paint.Style.FILL);
         }
         @Override public void getOutline(android.graphics.Outline outline){outline.setRoundRect(getBounds(),radius);}
         @Override public void setAlpha(int alpha){}

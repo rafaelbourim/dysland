@@ -32,6 +32,29 @@ public final class ArtworkOpacitySmoke {
       }
     }finally{hook.destroy();}
   }
+  @Test public void systemChoiceAndSubtleCapsuleEdgeWorkInBothThemes() throws Exception {
+    int day=android.content.res.Configuration.UI_MODE_NIGHT_NO, night=android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    Assert.assertTrue(IslandTheme.light(IslandTheme.LIGHT,night));
+    Assert.assertFalse(IslandTheme.light(IslandTheme.OLED,day));
+    Assert.assertTrue(IslandTheme.light(IslandTheme.SYSTEM,day));
+    Assert.assertFalse(IslandTheme.light(IslandTheme.SYSTEM,night));
+    org.robolectric.android.controller.ServiceController<IslandService> hook=Robolectric.buildService(IslandService.class).create();
+    try{
+      Drawable panel=(Drawable)ReflectionHelpers.callConstructor(Class.forName("com.bourim.lumapad.IslandService$ArtPanel"),
+          ReflectionHelpers.ClassParameter.from(IslandService.class,hook.get()));
+      panel.setBounds(0,0,300,150);
+      for(boolean light:new boolean[]{false,true}){
+        ReflectionHelpers.setField(hook.get(),"lightIsland",light);
+        int base=light?IslandTheme.PAPER:Color.BLACK;
+        Bitmap b=Bitmap.createBitmap(300,150,Bitmap.Config.ARGB_8888);
+        panel.draw(new Canvas(b));
+        Assert.assertEquals(base,b.getPixel(150,70));
+        Assert.assertNotEquals(base,b.getPixel(150,0));
+        Assert.assertEquals(Color.TRANSPARENT,b.getPixel(0,0));
+        Assert.assertEquals(255,Color.alpha(b.getPixel(150,70)));
+      }
+    }finally{hook.destroy();}
+  }
   private int pixel(Drawable panel,int backing){
     Bitmap b=Bitmap.createBitmap(300,150,Bitmap.Config.ARGB_8888);b.eraseColor(backing);
     panel.draw(new Canvas(b));return b.getPixel(144,80);

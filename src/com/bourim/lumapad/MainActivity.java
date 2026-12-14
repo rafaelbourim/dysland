@@ -70,20 +70,35 @@ public class MainActivity extends Activity {
             else if(!IslandService.enable(this)){Toast.makeText(this,"Conceda a sobreposição, volte e toque em Ativar ilha.",Toast.LENGTH_LONG).show();}
             else {pane.postDelayed(this::update,300);pane.postDelayed(this::update,900);}
         });add(toggle,16);
-        add(action("Permitir mídia e avisos",false,this::explainAccess),11);
+        add(action("Aparência da Ilha",false,this::chooseTheme),11);
+        add(action("Permitir mídia e avisos",false,this::explainAccess),7);
         add(action("Avisos de todos os apps",false,this::chooseNotice),7);
         add(action("Letras automáticas",false,this::autoLyrics),7);
         add(action("Capas em alta resolução",false,this::highResCovers),7);
         add(action("Importar letra (.lrc)",false,()->startActivity(new Intent(this,LyricsActivity.class))),7);
         add(action("Monitor do PC",false,()->startActivity(new Intent(this,RemoteActivity.class))),7);
         setContentView(scroll);
-        scroll.requestApplyInsets();update();
+        scroll.requestApplyInsets();update();paintThemePreview();
     }
     void update(){
         if(state==null||toggle==null)return;boolean on=IslandService.isRunning();
         boolean grant=Settings.canDrawOverlays(this);
         state.setText(on?"Ativa · inicia com o tablet":grant?(IslandStartup.wanted(this)?"A Ilha está configurada para iniciar automaticamente":"Desativada · não inicia com o tablet"):"Desativada · permita sobreposição para ativar");
         toggle.setText(on?"Desativar ilha":"Ativar ilha");
+    }
+    private void chooseTheme(){
+        new AlertDialog.Builder(this).setTitle("Aparência da Ilha")
+                .setSingleChoiceItems(new String[]{"Escuro OLED","Claro","Seguir o sistema"},IslandTheme.choice(this),(dialog,n)->{
+                    IslandTheme.choose(this,n);dialog.dismiss();paintThemePreview();
+                }).setNegativeButton("Fechar",null).show();
+    }
+    private void paintThemePreview(){
+        if(preview==null||summary==null||lab==null)return;
+        boolean light=IslandTheme.light(this);
+        preview.setBackground(surface(light?IslandTheme.PAPER:0xff000000,light?0xffe4edf5:0xff000000,24,
+                light?0x55293948:0x52788b9f));
+        summary.setTextColor(light?IslandTheme.INK:WHITE);
+        lab.setTextColor(light?IslandTheme.DARK_SECONDARY:0xffbed9e6);
     }
     void setPreview(boolean open){
         expanded=open;

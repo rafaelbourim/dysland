@@ -26,3 +26,4 @@ As versões anteriores foram recuperadas do desenvolvimento local. Cada etiqueta
 | 0.4.6 | Trajetória de notificação acompanha a expansão |
 | 0.4.7 | Notificação sempre à direita e com alinhamento central |
 | 0.4.8 | Início automático e preferência persistente |
+| 0.4.9 | Temas claro, OLED e automático |

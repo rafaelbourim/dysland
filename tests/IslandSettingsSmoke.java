@@ -29,6 +29,15 @@ public class IslandSettingsSmoke {
       Assert.assertNull(find(a.getWindow().getDecorView(),"Tornar tela inicial padrão"));
       Assert.assertFalse(IslandService.isRunning());
   }
+  @Test public void appearancePickerPersistsSelectableSystemMode(){
+      MainActivity a=open("w540dp-h864dp-port",720,1152);
+      find(a.getWindow().getDecorView(),"Aparência da Ilha").performClick();
+      android.app.AlertDialog dialog=ShadowAlertDialog.getLatestAlertDialog();
+      Assert.assertNotNull(dialog);
+      android.widget.ListView list=dialog.getListView();
+      list.performItemClick(list.getAdapter().getView(2,null,list),2,list.getAdapter().getItemId(2));
+      Assert.assertEquals(IslandTheme.SYSTEM,IslandTheme.choice(a));
+  }
   @Test public void expandsAndCollapsesPreview(){MainActivity a=open("w864dp-h540dp-land",1152,720);
       Assert.assertTrue(a.preview.performLongClick());
       Assert.assertEquals(View.VISIBLE,a.lab.getVisibility());

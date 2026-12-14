@@ -11,16 +11,16 @@ final class IslandMonitorPanel extends LinearLayout {
     private final Host hooks;
     private final android.content.SharedPreferences pairing;
     private final LinearLayout form;
-    private final TextView status, connect, edit;
+    private final TextView status, connect, edit, name, back;
     private final EditText address, port, identity, fingerprint;
     private boolean showForm;
     IslandMonitorPanel(Context c, Host h) {
         super(c);hooks=h;setOrientation(VERTICAL);setPadding(dp(7),dp(3),dp(7),dp(6));
         pairing=c.getSharedPreferences("monitor_pair_v1",Context.MODE_PRIVATE);
         LinearLayout header=new LinearLayout(c);header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name=label("Monitor do Luma",15);name.setTypeface(Typeface.create("sans-serif-medium",0));
+        name=label("Monitor do Luma",15);name.setTypeface(Typeface.create("sans-serif-medium",0));
         header.addView(name,new LinearLayout.LayoutParams(0,dp(40),1));
-        TextView back=label("‹",24);back.setGravity(Gravity.CENTER);back.setContentDescription("Voltar ao player");
+        back=label("‹",24);back.setGravity(Gravity.CENTER);back.setContentDescription("Voltar ao player");
         back.setFocusable(true);back.setOnClickListener(v->hooks.back());header.addView(back,new LinearLayout.LayoutParams(dp(44),dp(40)));addView(header);
         status=label("",12);status.setTextColor(0xffb2c7d5);addView(status);
         ScrollView pane=new ScrollView(c);pane.setFillViewport(false);
@@ -36,6 +36,15 @@ final class IslandMonitorPanel extends LinearLayout {
         connect=label("Conectar",13);connect.setGravity(Gravity.CENTER);connect.setFocusable(true);connect.setOnClickListener(v->launch());
         actions.addView(edit,new LinearLayout.LayoutParams(0,dp(44),1));actions.addView(connect,new LinearLayout.LayoutParams(0,dp(44),1));
         addView(actions);refresh();
+    }
+    void applyPalette(boolean light){
+        int ink=light?IslandTheme.INK:Color.WHITE;
+        for(TextView button:new TextView[]{name,back,connect,edit})button.setTextColor(ink);
+        status.setTextColor(light?IslandTheme.DARK_SECONDARY:0xffb2c7d5);
+        for(EditText field:new EditText[]{address,port,identity,fingerprint}){
+            field.setTextColor(ink);
+            field.setHintTextColor(light?IslandTheme.DARK_SECONDARY:0xffa4b3bf);
+        }
     }
     private TextView label(String s,int size){TextView t=new TextView(getContext());t.setText(s);t.setTextSize(size);t.setTextColor(Color.WHITE);t.setGravity(Gravity.CENTER_VERTICAL);return t;}
     private EditText field(String hint,int input){EditText e=new EditText(getContext());e.setTextSize(13);e.setSingleLine(true);e.setInputType(input);e.setHint(hint);e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);e.setTextColor(Color.WHITE);e.setHintTextColor(0xffa4b3bf);form.addView(e,new LinearLayout.LayoutParams(-1,dp(40)));return e;}
