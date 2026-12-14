@@ -1,0 +1,7 @@
+# Histórico do Dysland
+
+As versões anteriores foram recuperadas do desenvolvimento local. Cada etiqueta corresponde a um snapshot de conteúdo recuperável feito no momento desta reconstrução, não a uma data de lançamento original. Nas três versões com fonte incompleta, a referência preserva a procedência do binário, mas a árvore Git naquele ponto ainda contém a última fonte completa disponível.
+
+| Versão | Registro |
+|:--|:--|
+| 0.1 | Protótipo inicial da Ilha |

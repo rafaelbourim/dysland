@@ -1,0 +1,11 @@
+/build/
+/out/
+/delivery/
+**/*.apk
+**/*.aab
+**/*.idsig
+**/*.p12
+**/*.jks
+**/*.keystore
+**/local.properties
+**/.env
