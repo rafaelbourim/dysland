@@ -29,3 +29,4 @@ As versões anteriores foram recuperadas do desenvolvimento local. Cada etiqueta
 | 0.4.9 | Temas claro, OLED e automático |
 | 0.5.0 | Capa mais visível no modo claro |
 | 0.5.1 | Identidade Dysland |
+| 0.5.2 | Ícone minimalista aprovado |
