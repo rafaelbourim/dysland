@@ -1,0 +1,176 @@
+package com.bourim.lumapad;
+
+import android.animation.ValueAnimator;
+import android.content.Intent;
+import android.os.Looper;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.time.Duration;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.android.controller.ServiceController;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowSettings;
+import org.robolectric.util.ReflectionHelpers;
+import org.robolectric.util.ReflectionHelpers.ClassParameter;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=35,manifest=Config.NONE)
+public class LyricVisualSmoke {
+    private ServiceController<IslandService> owner;
+    private IslandService service;
+    private View shell;
+    private FrameLayout lane;
+    private float density;
+
+    @Before public void mount(){
+        ShadowSettings.setCanDrawOverlays(true);
+        owner=Robolectric.buildService(IslandService.class).create();service=owner.get();
+        service.onStartCommand(new Intent(RuntimeEnvironment.getApplication(),IslandService.class),0,1);
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(30));
+        Assert.assertTrue(IslandService.isRunning());
+        shell=ReflectionHelpers.getField(service,"mediaShell");
+        lane=ReflectionHelpers.getField(service,"wordLane");
+        density=service.getResources().getDisplayMetrics().density;
+        ReflectionHelpers.callInstanceMethod(service,"toggleExpanded");
+        end("morph");
+    }
+    @After public void unmount(){owner.destroy();scale(1f);}
+
+    private void scale(float speed){
+        ReflectionHelpers.callStaticMethod(ValueAnimator.class,"setDurationScale",ClassParameter.from(float.class,speed));
+    }
+    private void layout(int widthDp){
+        int w=Math.round(widthDp*density);
+        shell.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        shell.layout(0,0,w,shell.getMeasuredHeight());
+    }
+    private void rows(String[] text,long at){
+        ReflectionHelpers.callInstanceMethod(service,"setLyrics",ClassParameter.from(String[].class,text),
+                ClassParameter.from(long.class,at));
+    }
+    private void reserved(boolean reserve){
+        ReflectionHelpers.callInstanceMethod(service,"setLyricColumn",ClassParameter.from(boolean.class,reserve));
+    }
+    private ValueAnimator anim(String key){return ReflectionHelpers.getField(service,key);}
+    private void end(String key){ValueAnimator a=anim(key);if(a!=null)a.end();}
+    private int leftInShell(View v){
+        int x=v.getLeft();
+        while(v.getParent() instanceof View&&v.getParent()!=shell){v=(View)v.getParent();x+=v.getLeft();}
+        return x;
+    }
+
+    @Test public void leftAndRightDoNotOverlapAtCompactAndTabletSizes(){
+        ImageButton spotify=ReflectionHelpers.getField(service,"spotifyButton");
+        ImageButton monitor=ReflectionHelpers.getField(service,"pcButton");
+        spotify.setVisibility(View.VISIBLE);monitor.setVisibility(View.VISIBLE);
+        rows(new String[]{"Um verso anterior que ocupa toda a coluna e segue longe","Verso em destaque","Verso seguinte"},1000);
+        end("lyricPresence");end("lyricColumnMotion");
+        for(int dp:new int[]{274,354,452,720}){
+            layout(dp);
+            Assert.assertTrue(lane.getWidth()>40*density);
+            Assert.assertTrue(leftInShell(lane)+lane.getWidth()+4*density<=leftInShell(spotify));
+            Assert.assertEquals(leftInShell(spotify),leftInShell(monitor));
+            Assert.assertTrue(spotify.getBottom()<=monitor.getTop());
+            Assert.assertEquals(Math.round(48*density),spotify.getWidth());
+            Assert.assertTrue(leftInShell(spotify)+spotify.getWidth()<=shell.getWidth());
+        }
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test public void stackUsesOneGapEvenWhenTheActiveLyricWraps(){
+        rows(new String[]{"Linha anterior","Um verso grande que precisa de duas linhas para ser lido do começo ao fim","Linha seguinte"},1000);
+        end("lyricPresence");end("lyricColumnMotion");
+        TextView first=ReflectionHelpers.getField(service,"lyricPrevious");
+        TextView middle=ReflectionHelpers.getField(service,"lyrics");
+        TextView last=ReflectionHelpers.getField(service,"lyricNext");
+        for(int dp:new int[]{320,452}){
+            layout(dp);
+            Assert.assertEquals(Math.round(6*density),middle.getTop()-first.getBottom());
+            Assert.assertEquals(Math.round(6*density),last.getTop()-middle.getBottom());
+            Assert.assertEquals(2,middle.getLineCount());
+            Assert.assertTrue(first.getTop()>=0&&last.getBottom()<=lane.getHeight());
+        }
+    }
+
+    @Test public void fallbackReturnsPlayerWidthThenLateArrivalGrowsItBack(){
+        layout(452);
+        LinearLayout row=(LinearLayout)lane.getParent();
+        View media=row.getChildAt(0);
+        int full=media.getWidth();
+        Assert.assertEquals(0f,((LinearLayout.LayoutParams)lane.getLayoutParams()).weight,0f);
+        rows(new String[]{"Antes","Agora","Depois"},1000);
+        ValueAnimator arrival=anim("lyricColumnMotion");
+        Assert.assertNotNull(arrival);
+        arrival.setCurrentPlayTime(130);
+        float mid=((LinearLayout.LayoutParams)lane.getLayoutParams()).weight;
+        Assert.assertTrue(mid>0&&mid<1);
+        end("lyricColumnMotion");end("lyricPresence");layout(452);
+        Assert.assertTrue(media.getWidth()<full);
+        rows(null,-1);reserved(false);
+        ValueAnimator leaving=anim("lyricColumnMotion");
+        Assert.assertNotNull(leaving);
+        leaving.setCurrentPlayTime(120);
+        mid=((LinearLayout.LayoutParams)lane.getLayoutParams()).weight;
+        Assert.assertTrue(mid>0&&mid<1);
+        end("lyricPresence");end("lyricColumnMotion");layout(452);
+        Assert.assertEquals(View.GONE,lane.getVisibility());
+        Assert.assertEquals(full,media.getWidth());
+    }
+
+    @Test public void restsSharpAndCrossfadesWithoutLossOfBothActiveLines(){
+        rows(new String[]{"Antes","Agora","Depois"},1000);
+        end("lyricColumnMotion");end("lyricPresence");
+        TextView active=ReflectionHelpers.getField(service,"lyrics");
+        TextView previous=ReflectionHelpers.getField(service,"lyricPrevious");
+        TextView outbound=ReflectionHelpers.getField(service,"lyricOutgoing");
+        Assert.assertEquals(0f,active.getTranslationX(),0f);
+        Assert.assertEquals(Math.round(6*density),previous.getTranslationX(),0f);
+        Assert.assertEquals(1f,active.getAlpha(),0f);
+        Assert.assertTrue(previous.getAlpha()<1);
+        rows(new String[]{"Agora","Depois","Final"},2000);
+        ValueAnimator motion=anim("lyricMotion");
+        Assert.assertNotNull(motion);
+        for(int ms:new int[]{0,50,110,190,290}){
+            motion.setCurrentPlayTime(ms);
+            Assert.assertEquals(1f,active.getAlpha()+outbound.getAlpha(),.002f);
+        }
+        motion.end();
+        Assert.assertEquals(View.INVISIBLE,outbound.getVisibility());
+        Assert.assertEquals(0f,active.getTranslationY(),0f);
+        Assert.assertEquals(1f,active.getAlpha(),0f);
+        Assert.assertEquals(0f,LyricMotionStyle.incomingBlurY(1),0f);
+        Assert.assertTrue(LyricMotionStyle.incomingBlurY(0)>=9f);
+        Assert.assertTrue(LyricMotionStyle.SECONDARY_BLUR_Y>.5f);
+    }
+
+    @Test public void reducedMotionJumpsToReadableSettledState(){
+        scale(0f);
+        Assert.assertFalse(ValueAnimator.areAnimatorsEnabled());
+        layout(354);
+        rows(new String[]{"Antes","Agora","Depois"},1000);
+        rows(new String[]{"Agora","Depois","Final"},2000);
+        TextView active=ReflectionHelpers.getField(service,"lyrics");
+        Assert.assertEquals("Depois",active.getText().toString());
+        Assert.assertEquals(1f,active.getAlpha(),0f);
+        Assert.assertEquals(0f,active.getTranslationX(),0f);
+        Assert.assertNull(anim("lyricMotion"));Assert.assertNull(anim("lyricColumnMotion"));
+        rows(null,-1);reserved(false);layout(354);
+        Assert.assertEquals(View.GONE,lane.getVisibility());
+    }
+
+    @Test public void artBackgroundKeepsCompactAndNoArtOpaqueAndExpandedSubtlyTransparent(){
+        Assert.assertEquals(255,LyricMotionStyle.artBackgroundAlpha(0,1));
+        Assert.assertEquals(255,LyricMotionStyle.artBackgroundAlpha(1,0));
+        Assert.assertEquals(219,LyricMotionStyle.artBackgroundAlpha(1,1));
+        for(int n=0;n<=10;n++){
+            int alpha=LyricMotionStyle.artBackgroundAlpha(1,n/10f);
+            Assert.assertTrue(alpha>=219&&alpha<=255);
+        }
+    }
+}

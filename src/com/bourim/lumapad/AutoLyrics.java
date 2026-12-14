@@ -67,8 +67,7 @@ public final class AutoLyrics {
             return null;
         }
         String t = title.trim(), a = artist.trim(), b = album == null ? "" : album.trim();
-        String id = SyncedLrc.normalized(t) + "\u0000" + SyncedLrc.normalized(a) + "\u0000"
-                + SyncedLrc.normalized(b) + "\u0000" + durationMs;
+        String id = trackKey(t, a, b, durationMs);
         if (requestKey != null && !requestKey.equals(id)) cancelPending();
         long now = SystemClock.elapsedRealtime();
         Hit known = cache.get(id);
@@ -81,6 +80,16 @@ public final class AutoLyrics {
             pending = worker.schedule(() -> load(app, id, t, a, b, durationMs, ticket), 650, TimeUnit.MILLISECONDS);
         }
         return null;
+    }
+
+    static synchronized boolean isLookupPending(String title,String artist,String album,long durationMs){
+        return requestKey!=null&&pending!=null&&!pending.isDone()
+                &&requestKey.equals(trackKey(title,artist,album,durationMs));
+    }
+
+    private static String trackKey(String title,String artist,String album,long durationMs) {
+        return SyncedLrc.normalized(title) + "\u0000" + SyncedLrc.normalized(artist) + "\u0000"
+                + SyncedLrc.normalized(album) + "\u0000" + durationMs;
     }
 
     private static boolean sane(String value, boolean required) {
