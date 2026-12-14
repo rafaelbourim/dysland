@@ -1,0 +1,285 @@
+package app.luma.remote;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.graphics.Rect;
+import android.os.Bundle;
+import android.view.*;
+import android.widget.*;
+import java.util.Locale;
+
+public final class MonitorActivity extends Activity implements SurfaceHolder.Callback {
+    private EditText host,port,id,pin;
+    private TextView status;
+    private Button button;
+    private Switch pointerSwitch,zoomSwitch;
+    private LinearLayout zoomControls;
+    private Button zoomOut,zoomFit,zoomIn;
+    private final MonitorZoom zoom=new MonitorZoom();
+    private boolean localZoom, videoReady;
+    private int zoomFirst=-1, zoomSecond=-1;
+    private float dragX,dragY;
+    private double zoomDistance;
+    private MonitorZoom.Anchor zoomAnchor;
+    private MonitorPointer pointer;
+    private int finger1=-1,finger2=-1;
+    private boolean writable;
+    private long touchStart;
+    private double pinchDist;
+    private boolean pinching, scrolling;
+    private FrameLayout stage;
+    private SurfaceView screen;
+    private MonitorSession session;
+    private int epoch,w=4,h=3;
+    private boolean active;
+    private LinearLayout form;
+    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+
+    @Override public void onCreate(Bundle saved){
+        super.onCreate(saved);
+        LinearLayout shell=new LinearLayout(this);shell.setOrientation(1);shell.setPadding(dp(20),dp(24),dp(20),dp(12));
+        shell.setBackgroundColor(Color.BLACK);
+        shell.setOnApplyWindowInsetsListener((v,insets)->{
+            android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(dp(20)+bars.left,dp(24)+bars.top,dp(20)+bars.right,dp(12)+bars.bottom);
+            return insets;
+        });
+        TextView title=new TextView(this);title.setText("Luma Monitor · Wi-Fi");title.setTextSize(23);title.setTextColor(Color.WHITE);
+        shell.addView(title);
+        status=new TextView(this);status.setTextColor(Color.rgb(164,199,231));status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        status.setText("Monitor experimental. Informe os dados do serviço de Monitor do PC.");shell.addView(status);
+        ScrollView scroll=new ScrollView(this);form=new LinearLayout(this);form.setOrientation(1);scroll.addView(form);
+        shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        host=field("Endereço do serviço de Monitor",false);port=field("Porta do Monitor (não é a porta do controle)",true);
+        id=field("ID do Monitor · 32 caracteres hex",false);pin=field("SHA-256 do certificado do Monitor",false);
+        stage=new FrameLayout(this);stage.setBackgroundColor(Color.BLACK);shell.addView(stage,new LinearLayout.LayoutParams(-1,0,1));stage.setVisibility(View.GONE);
+        stage.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fit());
+        stage.setOnTouchListener((v,event)->localZoom&&touchZoom(event));
+        button=new Button(this);button.setText("Conectar");button.setOnClickListener(v->{if(active){stop("Monitor encerrado.");return;}start();});
+        pointerSwitch=new Switch(this);
+        pointerSwitch.setText("Ativar toque no PC");
+        pointerSwitch.setTextColor(Color.WHITE);
+        pointerSwitch.setVisibility(View.GONE);
+        pointerSwitch.setOnCheckedChangeListener((v,value)->{
+            if(!value){
+                boolean previouslyWritable=writable;
+                writable=false;
+                abortTouches();
+                if(previouslyWritable&&live!=null)live.disarmPointer();
+            }else {
+                // Remote coordinates are only enabled on the untransformed fitted image.
+                if(zoomSwitch.isChecked())zoomSwitch.setChecked(false);
+                writable=videoReady;
+            }
+        });
+        shell.addView(pointerSwitch);
+        zoomSwitch=new Switch(this);zoomSwitch.setText("Zoom local (sem controlar o PC)");
+        zoomSwitch.setTextColor(Color.WHITE);zoomSwitch.setVisibility(View.GONE);
+        zoomControls=new LinearLayout(this);
+        zoomOut=zoomButton("−","Diminuir zoom",()->applyZoom(zoom.step(1/1.35)));
+        zoomFit=zoomButton("Ajustar","Voltar à imagem inteira",()->applyZoom(zoom.reset()));
+        zoomIn=zoomButton("+","Aumentar zoom",()->applyZoom(zoom.step(1.35)));
+        zoomSwitch.setOnCheckedChangeListener((v,value)->{
+            if(value)pointerSwitch.setChecked(false);
+            localZoom=value&&videoReady;
+            resetZoomGesture();
+            zoomControls.setVisibility(localZoom?View.VISIBLE:View.GONE);
+            applyZoom(zoom.reset());
+            if(videoReady)status.setText(localZoom?"Zoom só no tablet · use pinça ou os botões":"Tela do PC · toque desligado até você ativar");
+        });
+        zoomControls.setVisibility(View.GONE);
+        shell.addView(zoomSwitch);shell.addView(zoomControls);
+        shell.addView(button);setContentView(shell);shell.requestApplyInsets();
+        pointer=new MonitorPointer((phase,x,y,wheel)->{
+            MonitorSession stream=live;
+            return writable&&stream!=null&&stream.pointer(phase,x,y,wheel);
+        },ViewConfiguration.get(this).getScaledTouchSlop());
+    }
+    private EditText field(String hint,boolean numeric){
+        EditText e=new EditText(this);e.setHint(hint);e.setContentDescription(hint);e.setSingleLine();e.setTextColor(Color.WHITE);
+        e.setHintTextColor(Color.LTGRAY);e.setSaveEnabled(false);e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        e.setInputType(numeric?2:android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        form.addView(e,new LinearLayout.LayoutParams(-1,-2));return e;
+    }
+    private void start(){
+        try{session=new MonitorSession(host.getText().toString().trim(),Integer.parseInt(port.getText().toString().trim()),
+                id.getText().toString().trim().toLowerCase(Locale.ROOT),pin.getText().toString().trim());}
+        catch(Exception ex){status.setText("Confira endereço, porta, ID e a impressão digital obtidos diretamente do PC.");return;}
+        ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(button.getWindowToken(),0);
+        active=true;videoReady=false;epoch++;w=4;h=3;button.setText("Encerrar");status.setText("Conferindo a identidade do PC…");
+        ((View)form.getParent()).setVisibility(View.GONE);
+        stage.setVisibility(View.VISIBLE);
+        screen=new SurfaceView(this);screen.getHolder().addCallback(this);
+        screen.setContentDescription("Vídeo do PC");
+        screen.setOnTouchListener((v,event)->!localZoom&&touch(event));
+        screen.setOnGenericMotionListener((v,event)->generic(event));
+        screen.setOnHoverListener((v,event)->generic(event));
+        screen.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            pointer.viewport(r-l,b-t,h);
+            applyZoom(zoom.frame());
+        });
+        stage.addView(screen,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+    @Override public void surfaceCreated(SurfaceHolder holder){
+        if(!active||session==null)return;
+        MonitorSession wire=session;session=null;live=wire;
+        int generation=epoch;Surface surface=holder.getSurface();
+        Thread worker=new Thread(()->{
+            try(MonitorDecoder decoder=new MonitorDecoder(surface,()->ui(generation,()->{
+                status.setText("Tela do PC · toque desligado até você ativar");
+                videoReady=true;pointerSwitch.setVisibility(View.VISIBLE);zoomSwitch.setVisibility(View.VISIBLE);
+            }),
+                    (width,height)->ui(generation,()->{w=width;h=height;fit();}))){
+                wire.run(decoder::video);
+            }catch(Exception failure){
+                ui(generation,()->stop("Sem vídeo. Confira a identidade do PC, a porta e o serviço de Monitor."));
+            }finally{wire.close();}
+        },"luma-monitor");
+        worker.start();
+    }
+    private MonitorSession live;
+    private void ui(int rev,Runnable work){runOnUiThread(()->{if(active&&epoch==rev&&!isFinishing())work.run();});}
+    private void fit(){
+        if(screen==null)return;
+        int sw=stage.getWidth(),sh=stage.getHeight();
+        if(sw<2||sh<2)return;
+        int pw=Math.min(sw,(int)((long)sh*w/h)),ph=Math.min(sh,(int)((long)sw*h/w));
+        if(zoom.viewport(sw,sh,pw,ph))resetZoomGesture();
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)screen.getLayoutParams();
+        if(lp.width!=pw||lp.height!=ph){lp.width=pw;lp.height=ph;screen.setLayoutParams(lp);}
+        else pointer.viewport(screen.getWidth(),screen.getHeight(),h);
+        applyZoom(zoom.frame());
+    }
+    private Button zoomButton(String label,String description,Runnable action){
+        Button control=new Button(this);
+        control.setText(label);control.setContentDescription(description);
+        control.setOnClickListener(v->{if(localZoom&&videoReady){resetZoomGesture();action.run();}});
+        zoomControls.addView(control,new LinearLayout.LayoutParams(0,-2,1));
+        return control;
+    }
+    private void applyZoom(MonitorZoom.Frame frame){
+        if(screen==null)return;
+        float factor=(float)frame.scale;
+        screen.setScaleX(factor);screen.setScaleY(factor);
+        screen.setTranslationX((float)frame.x);screen.setTranslationY((float)frame.y);
+        int width=screen.getWidth(),height=screen.getHeight();
+        if(factor>1 && width>0 && height>0){
+            // Local clip is intersected with the viewport after applying translation/scale.
+            double cx=screen.getLeft()+width*.5+frame.x,cy=screen.getTop()+height*.5+frame.y;
+            int left=(int)Math.ceil(width*.5-cx/factor),top=(int)Math.ceil(height*.5-cy/factor);
+            int right=(int)Math.floor(width*.5+(stage.getWidth()-cx)/factor);
+            int bottom=(int)Math.floor(height*.5+(stage.getHeight()-cy)/factor);
+            screen.setClipBounds(new Rect(Math.max(0,left),Math.max(0,top),Math.min(width,right),Math.min(height,bottom)));
+        }else screen.setClipBounds(null);
+        zoomOut.setEnabled(factor>1);zoomFit.setEnabled(factor>1);zoomIn.setEnabled(factor<MonitorZoom.MAX);
+        zoomFit.setText(factor>1?String.format(Locale.ROOT,"%d%% · ajustar",Math.round(factor*100)):"Ajustar");
+    }
+    private void resetZoomGesture(){zoomFirst=zoomSecond=-1;zoomAnchor=null;zoomDistance=0;}
+    private boolean touchZoom(MotionEvent event){
+        if(!videoReady)return false;
+        int i=event.getActionIndex();
+        switch(event.getActionMasked()){
+            case MotionEvent.ACTION_DOWN:
+                resetZoomGesture();
+                zoomFirst=event.getPointerId(i);dragX=event.getX(i);dragY=event.getY(i);
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                int p=event.findPointerIndex(zoomFirst);
+                if(p<0||event.getPointerCount()!=2){resetZoomGesture();break;}
+                zoomSecond=event.getPointerId(i);
+                zoomDistance=Math.hypot(event.getX(p)-event.getX(i),event.getY(p)-event.getY(i));
+                zoomAnchor=zoom.anchor((event.getX(p)+event.getX(i))*.5,(event.getY(p)+event.getY(i))*.5);
+                break;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                int p=event.findPointerIndex(zoomFirst),q=event.findPointerIndex(zoomSecond);
+                if(p>=0&&q>=0&&zoomDistance>=1){
+                    double d=Math.hypot(event.getX(p)-event.getX(q),event.getY(p)-event.getY(q));
+                    applyZoom(zoom.pinch(zoomAnchor,d/zoomDistance,
+                        (event.getX(p)+event.getX(q))*.5,(event.getY(p)+event.getY(q))*.5));
+                }else if(p>=0&&zoomSecond==-1){
+                    float x=event.getX(p),y=event.getY(p);
+                    applyZoom(zoom.pan(x-dragX,y-dragY));dragX=x;dragY=y;
+                }
+                break;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+            case MotionEvent.ACTION_POINTER_UP:
+                resetZoomGesture();break;
+            default:break;
+        }
+        return true;
+    }
+    private void abortTouches(){
+        if(pointer!=null)pointer.cancel();
+        finger1=finger2=-1;pinching=scrolling=false;
+    }
+    private boolean touch(MotionEvent e){
+        if(!writable)return false;
+        int a=e.getActionMasked(),i=e.getActionIndex();
+        switch(a){
+            case MotionEvent.ACTION_DOWN:
+                abortTouches();finger1=e.getPointerId(i);touchStart=e.getEventTime();
+                pointer.down(e.getX(i),e.getY(i));break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                if(e.getPointerCount()!=2||finger1<0){abortTouches();break;}
+                int f=e.findPointerIndex(finger1);
+                if(f<0){abortTouches();break;}
+                finger2=e.getPointerId(i);
+                pinchDist=Math.hypot(e.getX(f)-e.getX(i),e.getY(f)-e.getY(i));
+                pointer.twoDown((e.getX(f)+e.getX(i))/2f,(e.getY(f)+e.getY(i))/2f);
+                break;
+            case MotionEvent.ACTION_MOVE:
+                int p=finger1>=0?e.findPointerIndex(finger1):-1,q=finger2>=0?e.findPointerIndex(finger2):-1;
+                if(p>=0&&q>=0){
+                    double d=Math.hypot(e.getX(p)-e.getX(q),e.getY(p)-e.getY(q));
+                    if(!scrolling&&pinchDist>0&&Math.abs(d/pinchDist-1)>=.08)pinching=true;
+                    if(!pinching){
+                        double y=(e.getY(p)+e.getY(q))/2f;
+                        if(pointer.twoMove(y,e.getEventTime()))scrolling=true;
+                    }
+                }else if(p>=0&&finger2==-1)pointer.move(e.getX(p),e.getY(p),e.getEventTime());
+                break;
+            case MotionEvent.ACTION_UP:
+                if(finger1==e.getPointerId(i)&&finger2==-1){
+                    // A long accidental rest should not click; a drag is still released.
+                    if(e.getEventTime()-touchStart>ViewConfiguration.getLongPressTimeout())pointer.cancel();
+                    else pointer.up(e.getX(i),e.getY(i));
+                }
+                abortTouches();
+                break;
+            case MotionEvent.ACTION_CANCEL:
+            case MotionEvent.ACTION_POINTER_UP:
+                abortTouches();break;
+            default:break;
+        }
+        return true;
+    }
+    private boolean generic(MotionEvent e){
+        if(!writable)return false;
+        if(e.getActionMasked()==MotionEvent.ACTION_SCROLL)return pointer.wheel(e.getX(),e.getY(),e.getAxisValue(MotionEvent.AXIS_VSCROLL));
+        if(e.getActionMasked()==MotionEvent.ACTION_HOVER_MOVE){
+            pointer.hover(e.getX(),e.getY(),e.getEventTime());return true;
+        }
+        return false;
+    }
+    @Override public void surfaceChanged(SurfaceHolder h,int format,int width,int height){}
+    @Override public void surfaceDestroyed(SurfaceHolder h){if(active)stop("Superfície indisponível. Reconecte para continuar.");}
+    private void stop(String message){
+        pointerSwitch.setChecked(false);
+        pointerSwitch.setVisibility(View.GONE);
+        videoReady=false;zoomSwitch.setChecked(false);zoomSwitch.setVisibility(View.GONE);
+        zoomControls.setVisibility(View.GONE);resetZoomGesture();
+        abortTouches();
+        active=false;epoch++;
+        if(session!=null){session.close();session=null;}
+        if(live!=null){live.close();live=null;}
+        if(screen!=null){screen.getHolder().removeCallback(this);stage.removeView(screen);screen=null;}
+        stage.setVisibility(View.GONE);((View)form.getParent()).setVisibility(View.VISIBLE);status.setText(message);
+        button.setText("Conectar");getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+    @Override public void onPause(){if(pointerSwitch!=null)pointerSwitch.setChecked(false);if(zoomSwitch!=null)zoomSwitch.setChecked(false);super.onPause();}
+    @Override public void onStop(){if(active)stop("Monitor encerrado ao sair da tela.");super.onStop();}
+}

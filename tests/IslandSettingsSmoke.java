@@ -1,0 +1,48 @@
+package com.bourim.lumapad;
+import android.content.Intent;
+import android.view.*;
+import android.widget.TextView;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowAlertDialog;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=35,manifest=Config.NONE)
+public class IslandSettingsSmoke {
+  MainActivity open(String q,int w,int h){
+    RuntimeEnvironment.setQualifiers(q);
+    MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
+    View root=a.findViewById(android.R.id.content);
+    root.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+    root.layout(0,0,w,h);return a;
+  }
+  View find(View view,String label){
+    if(view instanceof TextView&&label.contentEquals(((TextView)view).getText()))return view;
+    if(view instanceof ViewGroup){ViewGroup g=(ViewGroup)view;for(int i=0;i<g.getChildCount();i++){View found=find(g.getChildAt(i),label);if(found!=null)return found;}}
+    return null;
+  }
+  @Test public void startsSettingsWithoutLauncher(){MainActivity a=open("w540dp-h864dp-port",720,1152);
+      Assert.assertNotNull(find(a.getWindow().getDecorView(),"Ilha Luma"));
+      Assert.assertNotNull(find(a.getWindow().getDecorView(),"Ativar ilha"));
+      Assert.assertNull(find(a.getWindow().getDecorView(),"Tornar tela inicial padrão"));
+      Assert.assertFalse(IslandService.isRunning());
+  }
+  @Test public void expandsAndCollapsesPreview(){MainActivity a=open("w864dp-h540dp-land",1152,720);
+      Assert.assertTrue(a.preview.performLongClick());
+      Assert.assertEquals(View.VISIBLE,a.lab.getVisibility());
+      a.preview.performClick();Assert.assertEquals(View.GONE,a.lab.getVisibility());
+  }
+  @Test public void opensMonitorOnlyOnTap(){MainActivity a=open("w864dp-h540dp-land",1152,720);
+      Assert.assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+      find(a.getWindow().getDecorView(),"Monitor do PC").performClick();
+      Intent started=Shadows.shadowOf(a).getNextStartedActivity();Assert.assertNotNull(started);
+      Assert.assertEquals(RemoteActivity.class.getName(),started.getComponent().getClassName());
+  }
+  @Test public void doesNotRequestMediaUntilConfirmed(){MainActivity a=open("w540dp-h864dp-port",720,1152);
+      find(a.getWindow().getDecorView(),"Permitir mídia e avisos").performClick();
+      Assert.assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+      Assert.assertNotNull(ShadowAlertDialog.getLatestAlertDialog());
+  }
+}

@@ -25,13 +25,23 @@ final class LyricsStore {
     }
     return out;
   }
-  static synchronized String line(Context c,String name,long pos){
+  static synchronized String[] window(Context c,String name,long pos){
     if(name==null||name.trim().isEmpty())return null;
     android.content.SharedPreferences p=c.getSharedPreferences("lyrics",0);
     String wanted=p.getString("track","");int next=p.getInt("revision",0);
     if(!normalize(name).equals(wanted)||wanted.isEmpty())return null;
     if(next!=revision||!wanted.equals(track)){raw=p.getString("data","");lines=parse(raw);revision=next;track=wanted;}
-    Map.Entry<Long,String> line=lines.floorEntry(Math.max(0,pos));
-    return line==null||line.getValue().isEmpty()?null:line.getValue();
+    if(lines.isEmpty())return null;
+    return around(lines,pos);
+  }
+  static String[] around(TreeMap<Long,String> entries,long pos){
+    Map.Entry<Long,String> line=entries.floorEntry(Math.max(0,pos));
+    Map.Entry<Long,String> ahead=line==null?entries.firstEntry():entries.higherEntry(line.getKey());
+    Map.Entry<Long,String> back=line==null?null:entries.lowerEntry(line.getKey());
+    return new String[]{back==null?"":back.getValue(),line==null?"":line.getValue(),ahead==null?"":ahead.getValue()};
+  }
+  static synchronized String line(Context c,String name,long pos){
+    String[] window=window(c,name,pos);
+    return window==null||window[1].isEmpty()?null:window[1];
   }
 }
