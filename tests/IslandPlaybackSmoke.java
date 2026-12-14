@@ -54,6 +54,8 @@ public class IslandPlaybackSmoke {
     notice.sync(recent,180);
     Assert.assertNotNull(notice.bubble);
     Assert.assertEquals(View.GONE,notice.body.getVisibility());
+    Assert.assertEquals(notice.dp(10),notice.bubble.getPaddingLeft());
+    Assert.assertEquals(notice.dp(8),notice.bubble.getPaddingTop());
     Assert.assertEquals(notice.bubble.getPaddingLeft(),notice.bubble.getPaddingRight());
     Assert.assertEquals(notice.bubble.getPaddingTop(),notice.bubble.getPaddingBottom());
     notice.name.setText("SMS");

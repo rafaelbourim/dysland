@@ -39,7 +39,7 @@ final class NotificationPeek {
         }else if(bubble!=null)place();
     }
     private void create(){
-        LinearLayout v=new LinearLayout(app);v.setOrientation(LinearLayout.VERTICAL);v.setPadding(dp(8),dp(7),dp(8),dp(7));v.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout v=new LinearLayout(app);v.setOrientation(LinearLayout.VERTICAL);v.setPadding(dp(10),dp(8),dp(10),dp(8));v.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff162637,0xff080d15});
         g.setCornerRadius(dp(19));g.setStroke(dp(1),0x70597c9d);v.setBackground(g);v.setClipToOutline(true);v.setElevation(dp(4));
         LinearLayout header=new LinearLayout(app);header.setGravity(Gravity.CENTER_VERTICAL);
