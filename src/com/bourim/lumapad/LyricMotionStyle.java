@@ -11,7 +11,7 @@ final class LyricMotionStyle {
     static float incomingBlurY(float t){return 9f*(1f-t);}
     static float outgoingBlurX(float t){return 2.5f*t;}
     static float outgoingBlurY(float t){return 9f*t;}
-    static int artBackgroundAlpha(float mix,float coverage){return Math.round(255f*(1f-.14f*mix*coverage));}
+    static int artImageAttenuation(float mix,float coverage){return Math.round(255f*(1f-.14f*mix*coverage));}
     static float secondaryBlurX(float t){return SECONDARY_BLUR_X+1f*(1f-t);}
     static float secondaryBlurY(float t){return SECONDARY_BLUR_Y+3f*(1f-t);}
 }

@@ -15,3 +15,4 @@ As versões anteriores foram recuperadas do desenvolvimento local. Cada etiqueta
 | 0.3.5 | Profundidade no carrossel e espaçamento das ações |
 | 0.3.6 | Notificações com largura ajustada ao conteúdo |
 | 0.3.7 | Desfoque aplicado aos próprios glifos |
+| 0.3.8 | Fundo contínuo na cápsula |

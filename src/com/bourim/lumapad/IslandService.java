@@ -968,16 +968,15 @@ public final class IslandService extends Service {
             if(!hasArt){c.drawRoundRect(rect,rad,rad,paint);return;}
             android.graphics.Path cut=new android.graphics.Path();cut.addRoundRect(rect,rad,rad,android.graphics.Path.Direction.CW);
             int s=c.save();c.clipPath(cut);
-            // Only the composited background changes opacity; don't dim text or the compact thumbnail.
-            float coverage=art!=null?(previous!=null?1f:cross):(1f-cross);
-            int background=c.saveLayerAlpha(rect,LyricMotionStyle.artBackgroundAlpha(mix,coverage));
+            // Full, opaque base. Opacity belongs to the artwork over black, not to the window.
             c.drawRoundRect(rect,rad,rad,paint);
-            int layer=c.saveLayerAlpha(rect,Math.round(mix*255));
+            float coverage=art!=null?(previous!=null?1f:cross):(1f-cross);
+            int layer=c.saveLayerAlpha(rect,Math.round(mix*LyricMotionStyle.artImageAttenuation(mix,coverage)));
             if(previous!=null)drawCropped(c,previous,b,art==null?1-cross:1f);
             if(art!=null)drawCropped(c,art,b,cross);
             paint.setAlpha(255);paint.setShader(new android.graphics.LinearGradient(b.left,b.top,b.right,b.bottom,new int[]{0x98000000,0x53000000,0x7e000000},null,android.graphics.Shader.TileMode.CLAMP));
             c.drawRect(rect,paint);paint.setShader(null);
-            c.restoreToCount(layer);c.restoreToCount(background);c.restoreToCount(s);
+            c.restoreToCount(layer);c.restoreToCount(s);
         }
         @Override public void getOutline(android.graphics.Outline outline){outline.setRoundRect(getBounds(),radius);}
         @Override public void setAlpha(int alpha){}

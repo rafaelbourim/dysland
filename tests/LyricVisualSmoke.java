@@ -164,12 +164,12 @@ public class LyricVisualSmoke {
         Assert.assertEquals(View.GONE,lane.getVisibility());
     }
 
-    @Test public void artBackgroundKeepsCompactAndNoArtOpaqueAndExpandedSubtlyTransparent(){
-        Assert.assertEquals(255,LyricMotionStyle.artBackgroundAlpha(0,1));
-        Assert.assertEquals(255,LyricMotionStyle.artBackgroundAlpha(1,0));
-        Assert.assertEquals(219,LyricMotionStyle.artBackgroundAlpha(1,1));
+    @Test public void artImageSoftensOnlyExpandedCover(){
+        Assert.assertEquals(255,LyricMotionStyle.artImageAttenuation(0,1));
+        Assert.assertEquals(255,LyricMotionStyle.artImageAttenuation(1,0));
+        Assert.assertEquals(219,LyricMotionStyle.artImageAttenuation(1,1));
         for(int n=0;n<=10;n++){
-            int alpha=LyricMotionStyle.artBackgroundAlpha(1,n/10f);
+            int alpha=LyricMotionStyle.artImageAttenuation(1,n/10f);
             Assert.assertTrue(alpha>=219&&alpha<=255);
         }
     }
