@@ -128,7 +128,8 @@ public class LyricVisualSmoke {
         Assert.assertTrue(bounds.height>0);
         Assert.assertEquals(android.view.Gravity.TOP|android.view.Gravity.CENTER_HORIZONTAL,bounds.gravity);
         int cap=Math.round((service.getResources().getConfiguration().screenWidthDp-24)*density);
-        Assert.assertEquals(Math.min(cap,Math.round(386*density)),bounds.width);
+        Assert.assertEquals(Math.min(Math.min(cap,Math.round(386*density)),
+                ((NotificationPeek)ReflectionHelpers.getField(service,"notices")).islandWidthLimit()),bounds.width);
         layout(386);
         int height=shell.getMeasuredHeight();
         Assert.assertEquals(bounds.height,height);

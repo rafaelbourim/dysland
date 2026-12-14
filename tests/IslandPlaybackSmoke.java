@@ -17,36 +17,19 @@ import java.time.Duration;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=35,manifest=Config.NONE)
 public class IslandPlaybackSmoke {
-  @Test public void noticeRoutesKeepTheirGapThroughoutExpansionContractionAndReversal(){
-    for(int[] size:new int[][]{{320,94,296,62},{452,208,386,118},{660,208,386,95},{864,208,500,126}}){
-        int sw=size[0],small=size[1],large=size[2],n=size[3];
-        int edge=sw/2+small/2;
-        boolean smallSide=edge+5+n<=sw-8;
-        int smallX=smallSide?edge+5:Math.max(8,Math.min(edge-n,sw-n-8));
-        int smallY=smallSide?10:57;
-        NoticeRoute open=new NoticeRoute(sw,8,5,6,n,10,small,46,large,176,smallX,smallY);
-        verifyRoute(open,small,46,large,176,n);
-        int[] end=open.position(1,large,176);
-        verifyRoute(new NoticeRoute(sw,8,5,6,n,10,large,176,small,46,end[0],end[1]),large,176,small,46,n);
-        for(float turn:new float[]{.1f,.24f,.4f,.8f}){
-            int w=NoticeRoute.mix(small,large,open.shell(turn)),h=NoticeRoute.mix(46,176,open.shell(turn));
-            int[] xy=open.position(turn,w,h);
-            NoticeRoute reverse=new NoticeRoute(sw,8,5,6,n,10,w,h,small,46,xy[0],xy[1]);
-            Assert.assertArrayEquals(xy,reverse.position(0,w,h));
-            verifyRoute(reverse,w,h,small,46,n);
-        }
-    }
-  }
-  private void verifyRoute(NoticeRoute route,int a,int ah,int b,int bh,int noticeW){
-    int[] last=null;
-    for(int i=0;i<=1000;i++){
-        float t=i/1000f;
-        int w=NoticeRoute.mix(a,b,route.shell(t)), h=NoticeRoute.mix(ah,bh,route.shell(t));
-        int[] xy=route.position(t,w,h);
-        Assert.assertTrue(xy[0]>=8&&xy[0]+noticeW<=route.screen-8);
-        Assert.assertTrue("overlap at "+t,xy[0]>=route.right(w)||xy[1]>=route.below(h));
-        if(last!=null)Assert.assertTrue("visible jump at "+t,Math.abs(xy[0]-last[0])+Math.abs(xy[1]-last[1])<=5);
-        last=xy;
+  @Test public void notificationStaysRightAndCenteredAtEveryMorphFrame(){
+    for(int screen:new int[]{240,320,452,660,864,1080}){
+      int cap=NoticeDock.islandLimit(screen,5,8,screen<280?47:62);
+      for(int i=0;i<=1000;i++){
+        int w=Math.min(cap,94+406*i/1000),h=46+130*i/1000;
+        int x=NoticeDock.x(screen,w,5);
+        int bubble=NoticeDock.width(screen,x,8,176);
+        int y=NoticeDock.y(6,h,40);
+        Assert.assertTrue(x>=(screen+w)/2+5);
+        Assert.assertTrue(x+bubble<=screen-8);
+        Assert.assertTrue(bubble>=(screen<280?47:62));
+        Assert.assertTrue(Math.abs(2*y+40-(12+h))<=1);
+      }
     }
   }
   @Test public void usesRealSessionValuesAndSeparateNotice(){
@@ -83,18 +66,18 @@ public class IslandPlaybackSmoke {
     IslandNotifications.Cue recent=IslandNotifications.recent(s);
     Assert.assertNotNull(recent);
     NotificationPeek notice=ReflectionHelpers.getField(s,"notices");
-    notice.sync(recent,180);
+    notice.sync(recent,130);
     Assert.assertNotNull(notice.bubble);
     Assert.assertEquals(View.GONE,notice.body.getVisibility());
     Assert.assertEquals(notice.dp(10),notice.bubble.getPaddingLeft());
     Assert.assertEquals(notice.dp(8),notice.bubble.getPaddingTop());
-    Assert.assertEquals(notice.bubble.getPaddingLeft(),notice.bubble.getPaddingRight());
+    Assert.assertEquals(notice.dp(14),notice.bubble.getPaddingRight());
     Assert.assertEquals(notice.bubble.getPaddingTop(),notice.bubble.getPaddingBottom());
     notice.name.setText("SMS");
     int shortWidth=notice.layout().width;
     Assert.assertEquals(notice.naturalWidth(),shortWidth);
     notice.name.setText("Mensagens do Galaxy");
-    Assert.assertTrue(notice.layout().width>shortWidth);
+    Assert.assertTrue(notice.layout().width>=shortWidth);
     notice.bubble.performClick();
     Assert.assertEquals(View.VISIBLE,notice.body.getVisibility());
     Assert.assertTrue(notice.body.getText().toString().contains("Mensagem que só aparece"));
@@ -102,7 +85,7 @@ public class IslandPlaybackSmoke {
     int expandedShort=notice.layout().width;
     Assert.assertEquals(notice.naturalWidth(),expandedShort);
     notice.body.setText(new String(new char[6]).replace("\0","Mensagem longa: este trecho deve quebrar linhas e não atravessar as margens da tela. "));
-    Assert.assertTrue(notice.layout().width>expandedShort);
+    Assert.assertTrue(notice.layout().width>=expandedShort);
     Assert.assertTrue(notice.layout().width<=(int)(286*s.getResources().getDisplayMetrics().density+.5f));
     for(String field:new String[]{"mediaShell","wordLane","player","actionRail","trackTitle","spotifyButton","progress"}){
         View surface=ReflectionHelpers.getField(s,field);

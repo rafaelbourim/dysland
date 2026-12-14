@@ -969,7 +969,9 @@ public final class IslandService extends Service {
     private WindowManager.LayoutParams layout() {
         int max = Math.max(48, getResources().getConfiguration().screenWidthDp - 24);
         int width = Math.min(max, expanded ? (monitorMode?(wide?452:354):(wide?500:386)) : (controller!=null ? 208 : 94));
-        WindowManager.LayoutParams p = new WindowManager.LayoutParams(dp(width),
+        int pixels=dp(width);
+        if(notices!=null)pixels=Math.min(pixels,notices.islandWidthLimit());
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(pixels,
                 !expanded?dp(46):monitorMode?WindowManager.LayoutParams.WRAP_CONTENT:mediaPanelHeight,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 (editingMonitor ? 0 : WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
@@ -1020,21 +1022,20 @@ public final class IslandService extends Service {
         if(!smooth){
             panel.setAlpha(1);panel.setTranslationY(0);blur(trackTitle,0);blur(trackArtist,0);artwork.setMix(toArt);resize(active,bounds,finish);if(notices!=null)notices.finishMorph(finish,toHeight);return;
         }
-        final boolean noticeTurns=notices!=null&&notices.beginMorph(fromWidth,fromHeight,finish,toHeight);
-        final NoticeRoute noticeTiming=notices==null?null:notices.shellRoute();
+        if(notices!=null)notices.beginMorph(fromWidth,fromHeight);
         final float fromAlpha=reversing?carriedAlpha:open?0f:1f;
         final float toAlpha=open?1f:0f;
         final float startY=reversing?carriedY:open?-dp(7):0f;
         final float endY=open?0f:dp(7);
         panel.setAlpha(fromAlpha);panel.setTranslationY(startY);
         morph=android.animation.ValueAnimator.ofFloat(0,1);
-        morph.setDuration((open?470:405)+(noticeTurns?140:0));
+        morph.setDuration(open?470:405);
         final android.view.animation.PathInterpolator shellEase=new android.view.animation.PathInterpolator(.22f,.73f,.24f,1f);
         morph.setInterpolator(new android.view.animation.LinearInterpolator());
         morph.addUpdateListener(a->{
             if(active!=pill)return;
             float clock=(Float)a.getAnimatedValue();
-            float t=shellEase.getInterpolation(noticeTiming==null?clock:noticeTiming.shell(clock));
+            float t=shellEase.getInterpolation(clock);
             artwork.setMix(fromArt+(toArt-fromArt)*t);
             float visible=fromAlpha+(toAlpha-fromAlpha)*t;
             panel.setAlpha(visible);
@@ -1046,7 +1047,7 @@ public final class IslandService extends Service {
             }
             bounds.height=Math.round(fromHeight+(toHeight-fromHeight)*t);
             int nextWidth=Math.round(fromWidth+(finish-fromWidth)*t);
-            if(notices!=null)notices.morphFrame(clock,nextWidth,bounds.height);
+            if(notices!=null)notices.morphFrame(nextWidth,bounds.height);
             resize(active,bounds,nextWidth);
         });
         morph.addListener(new android.animation.AnimatorListenerAdapter(){
