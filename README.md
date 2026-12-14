@@ -10,6 +10,14 @@ Uma ilha dinâmica para tablets Android. A ideia é deixar música e notificaç�
 
 *Captura da versão 0.5.3 renderizada em Android simulado, sem faixas nem notificações pessoais.*
 
+## A Ilha em uso
+
+<p><img src="docs/images/ilha-recolhida.png" width="320" alt="Ilha recolhida com capa e título da faixa em reprodução"></p>
+
+<p><img src="docs/images/ilha-expandida.png" width="612" alt="Ilha expandida com capa, controles de reprodução e três linhas de letra sincronizada"></p>
+
+*Capturas da interface Android em ambiente de teste, com faixa, capa e letra fictícias.*
+
 ## O que já tem
 
 - **Reprodução:** título, capa, progresso e controles disponibilizados pelo player, sem sair da tela atual.
