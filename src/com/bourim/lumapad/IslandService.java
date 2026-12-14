@@ -168,6 +168,7 @@ public final class IslandService extends Service {
                         Uri.parse("package:" + host.getPackageName())));
                 return false;
             }
+            IslandStartup.setWanted(host,true);
             host.startForegroundService(new Intent(host, IslandService.class));
             return true;
         } catch (RuntimeException denied) {
@@ -177,6 +178,7 @@ public final class IslandService extends Service {
     }
 
     public static void disable(Context context) {
+        IslandStartup.setWanted(context,false);
         context.stopService(new Intent(context, IslandService.class));
     }
 
@@ -191,9 +193,9 @@ public final class IslandService extends Service {
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && STOP.equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
-        if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY; }
-        if (running) return START_NOT_STICKY;
+        if (intent != null && STOP.equals(intent.getAction())) { IslandStartup.setWanted(this,false);stopSelf();return START_NOT_STICKY; }
+        if (!IslandStartup.canRestore(this)) { stopSelf(); return START_NOT_STICKY; }
+        if (running) return START_STICKY;
         try {
             NotificationManager nm = getSystemService(NotificationManager.class);
             NotificationChannel ch = new NotificationChannel(CHANNEL, "Ilha Luma", NotificationManager.IMPORTANCE_LOW);
@@ -225,7 +227,7 @@ public final class IslandService extends Service {
             receiveScreenEvents = true;
             handler.post(tick);
         } catch (RuntimeException unavailable) { stopSelf(); }
-        return START_NOT_STICKY;
+        return running?START_STICKY:START_NOT_STICKY;
     }
 
     private void update() {

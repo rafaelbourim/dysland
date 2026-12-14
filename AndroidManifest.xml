@@ -1,7 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-  package="com.bourim.lumapad" android:versionCode="21" android:versionName="0.4.7">
+  package="com.bourim.lumapad" android:versionCode="22" android:versionName="0.4.8">
   <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
   <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -18,8 +19,11 @@
     <activity android:name=".RemoteActivity" android:exported="false" />
     <activity android:name="app.luma.remote.MonitorActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
     <activity android:name=".LyricsActivity" android:exported="false" />
+    <receiver android:name=".IslandStartup" android:exported="false">
+      <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+    </receiver>
     <service android:name=".IslandService" android:exported="false" android:foregroundServiceType="specialUse">
-      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started floating media controls and optional app alerts; stoppable from settings" />
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled floating media controls and optional app alerts; stoppable from settings" />
     </service>
     <service android:name=".IslandNotifications" android:label="Luma Pad (mídia)" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
       <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>

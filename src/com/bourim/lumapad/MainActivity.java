@@ -19,7 +19,7 @@ public class MainActivity extends Activity {
     ValueAnimator animation;
     int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle b){super.onCreate(b);build();}
-    @Override public void onResume(){super.onResume();update();}
+    @Override public void onResume(){super.onResume();IslandStartup.restore(this);update();if(pane!=null)pane.postDelayed(this::update,300);}
     @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);build();}
     @Override protected void onDestroy(){if(animation!=null)animation.cancel();super.onDestroy();}
     GradientDrawable surface(int a,int b,int r,int border){
@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
     void update(){
         if(state==null||toggle==null)return;boolean on=IslandService.isRunning();
         boolean grant=Settings.canDrawOverlays(this);
-        state.setText(on?"Ativa sobre outros apps":grant?"Pronta para ativar":"Desativada · a prévia não precisa de permissões");
+        state.setText(on?"Ativa · inicia com o tablet":grant?(IslandStartup.wanted(this)?"A Ilha está configurada para iniciar automaticamente":"Desativada · não inicia com o tablet"):"Desativada · permita sobreposição para ativar");
         toggle.setText(on?"Desativar ilha":"Ativar ilha");
     }
     void setPreview(boolean open){
