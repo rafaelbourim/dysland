@@ -9,3 +9,4 @@ As versões anteriores foram recuperadas do desenvolvimento local. Cada etiqueta
 | 0.2 | Evolução da interface e integração de mídia |
 | 0.3 | Nova base do reprodutor da Ilha |
 | 0.3.1 | Build de teste preservado, código completo indisponível |
+| 0.3.2 | Atualização da Ilha preservada, código completo indisponível |
