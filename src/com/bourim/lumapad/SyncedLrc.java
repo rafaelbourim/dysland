@@ -83,6 +83,10 @@ final class SyncedLrc {
         return new String[]{high>0?values[high-1]:"",high>=0?values[high]:"",high+1<values.length?values[high+1]:""};
     }
 
+    boolean sameCues(SyncedLrc other) {
+        return other!=null&&java.util.Arrays.equals(times,other.times)&&java.util.Arrays.equals(values,other.values);
+    }
+
     static String normalized(String value) {
         return value == null ? "" : Normalizer.normalize(value, Normalizer.Form.NFKC)
                 .replaceAll("[\\s\\p{Z}]+", " ").trim().toLowerCase(Locale.ROOT);

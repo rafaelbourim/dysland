@@ -309,7 +309,7 @@ public final class IslandService extends Service {
         lyricModeActive=lyricMode;
         if(lyricTrackChanged){
             lyricTrack=key;
-            lyricShowAfter=lyricShown&&android.animation.ValueAnimator.areAnimatorsEnabled()?SystemClock.elapsedRealtime()+170:0;
+            lyricShowAfter=lyricShown&&android.animation.ValueAnimator.areAnimatorsEnabled()?SystemClock.elapsedRealtime()+236:0;
             setLyrics(null,-1);
         }
         if(!lyricMode){
@@ -358,18 +358,17 @@ public final class IslandService extends Service {
         if(label.getText().length()==0||!expanded||!android.animation.ValueAnimator.areAnimatorsEnabled()){
             label.setAlpha(1);label.setTranslationY(0);label.setText(next);return;
         }
-        label.animate().alpha(.2f).translationY(-dp(3)).setDuration(95).withEndAction(()->{
+        label.animate().alpha(.05f).translationY(-dp(5)).setDuration(146).withEndAction(()->{
             if(!next.equals(label.getTag()))return;
-            label.setText(next);label.setTranslationY(dp(3));
-            label.animate().alpha(1).translationY(0).setDuration(165).start();
+            label.setText(next);label.setTranslationY(dp(5));
+            label.animate().alpha(1).translationY(0).setDuration(232).setInterpolator(new android.view.animation.PathInterpolator(.22f,.75f,.24f,1f)).start();
         }).start();
     }
     private void blur(View v,float strength){blur(v,strength,strength);}
     private void blur(View v,float x,float y){
-        if(android.os.Build.VERSION.SDK_INT<31)return;
+        if(!(v instanceof GlyphMotionText))return;
         float d=getResources().getDisplayMetrics().density;
-        v.setRenderEffect(x>.1f||y>.1f?android.graphics.RenderEffect.createBlurEffect(
-                Math.max(.1f,d*x),Math.max(.1f,d*y),android.graphics.Shader.TileMode.DECAL):null);
+        ((GlyphMotionText)v).motion(d*x,d*y);
     }
     private void setLyrics(String[] rows,long pos){
         boolean show=rows!=null&&(!TextUtils.isEmpty(rows[0])||!TextUtils.isEmpty(rows[1])||!TextUtils.isEmpty(rows[2]));
@@ -474,7 +473,7 @@ public final class IslandService extends Service {
         wordLane.setVisibility(View.VISIBLE);
         float from=wordLane.getAlpha(),to=visible?1f:0f;
         lyricPresence=android.animation.ValueAnimator.ofFloat(0f,1f);
-        lyricPresence.setDuration(visible?260:165);
+        lyricPresence.setDuration(visible?345:230);
         lyricPresence.setInterpolator(new android.view.animation.PathInterpolator(.21f,.73f,.28f,1f));
         lyricPresence.addUpdateListener(a->{
             float u=(Float)a.getAnimatedValue(),alpha=from+(to-from)*u;
@@ -511,7 +510,7 @@ public final class IslandService extends Service {
         line.setTextSize(active?(wide?22:19):14);
         line.setTypeface(Typeface.DEFAULT,active?Typeface.BOLD:Typeface.NORMAL);
         line.setTextColor(active?Color.WHITE:0xffc3c1c7);
-        line.setShadowLayer(dp(active?4:2),0,dp(1),0xb0000000);
+        line.setShadowLayer(0,0,0,0);
     }
     private long position(PlaybackState state,boolean playing){
         return MediaLyricClock.at(state.getPosition(),state.getLastPositionUpdateTime(),SystemClock.elapsedRealtime(),
@@ -854,6 +853,8 @@ public final class IslandService extends Service {
 
     private void adjust() {
         if(pill==null)return;
+        final boolean reversing=morph!=null&&morph.isRunning();
+        final float carriedAlpha=details.getAlpha(),carriedY=details.getTranslationY();
         if(morph!=null){morph.removeAllListeners();morph.cancel();morph=null;}
         final LinearLayout active=pill,panel=details;
         final int fromHeight=Math.max(dp(46),active.getHeight());
@@ -872,16 +873,21 @@ public final class IslandService extends Service {
         if(!smooth){
             panel.setAlpha(1);panel.setTranslationY(0);blur(trackTitle,0);blur(trackArtist,0);artwork.setMix(toArt);resize(active,bounds,finish);return;
         }
+        final float fromAlpha=reversing?carriedAlpha:open?0f:1f;
+        final float toAlpha=open?1f:0f;
+        final float startY=reversing?carriedY:open?-dp(7):0f;
+        final float endY=open?0f:dp(7);
+        panel.setAlpha(fromAlpha);panel.setTranslationY(startY);
         morph=android.animation.ValueAnimator.ofFloat(0,1);
-        morph.setDuration(open?360:295);
-        morph.setInterpolator(new android.view.animation.PathInterpolator(.20f,.78f,.24f,1f));
+        morph.setDuration(open?470:405);
+        morph.setInterpolator(new android.view.animation.PathInterpolator(.22f,.73f,.24f,1f));
         morph.addUpdateListener(a->{
             if(active!=pill)return;
             float t=(Float)a.getAnimatedValue();
             artwork.setMix(fromArt+(toArt-fromArt)*t);
-            float visible=open?t:1-t;
-            panel.setAlpha(.18f+.82f*visible);
-            panel.setTranslationY((1-visible)*dp(open?-5:5));
+            float visible=fromAlpha+(toAlpha-fromAlpha)*t;
+            panel.setAlpha(visible);
+            panel.setTranslationY(startY+(endY-startY)*t);
             // Blur foreground glyphs, never the whole remote or media card rectangle.
             if(!monitorMode){
                 blur(trackTitle,(1-visible)*2.8f,(1-visible)*4.1f);
@@ -897,7 +903,7 @@ public final class IslandService extends Service {
                 panel.setAlpha(1);panel.setTranslationY(0);blur(trackTitle,0);blur(trackArtist,0);artwork.setMix(toArt);
                 if(!open){
                     panel.setVisibility(View.GONE);compact.setVisibility(View.VISIBLE);monitorMode=false;
-                    compact.setAlpha(.30f);compact.animate().alpha(1).setDuration(105).start();
+                    compact.setAlpha(.30f);compact.animate().alpha(1).setDuration(175).start();
                 }
                 bounds.height=WindowManager.LayoutParams.WRAP_CONTENT;resize(active,bounds,finish);
                 update();
@@ -1033,7 +1039,7 @@ public final class IslandService extends Service {
         v.setBackground(bg);v.setClipToOutline(true);v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return v;
     }
     private TextView text(String s, int size) {
-        TextView t = new TextView(this);
+        TextView t = new GlyphMotionText(this);
         t.setGravity(Gravity.CENTER);
         t.setText(s);
         t.setTextSize(size);

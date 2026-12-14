@@ -3,10 +3,13 @@ package com.bourim.lumapad;
 import android.content.Context;
 import android.os.SystemClock;
 import org.json.JSONObject;
+import org.json.JSONArray;
+import java.util.ArrayList;
+import java.util.function.BooleanSupplier;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URL;
+import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
@@ -18,13 +21,13 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.HttpsURLConnection;
 
-/** Opt-in official LRCLIB v1; exact matching, no library scanning, never logs or saves track data. */
+/** Opt-in official LRCLIB v1; conservative matching, no library scanning, never logs or saves track data. */
 public final class AutoLyrics {
     private static final String PREFS = "luma_lyrics_online", KEY = "enabled";
-    private static final String HOST = "https://lrclib.net/api/get";
+    private static final String HOST = "https://lrclib.net";
     private static final String UA = "Luma Pad/0.3 (https://github.com/rafaelbourim)";
     private static final long SUCCESS = 2 * 60 * 60_000L, MISS = 30 * 60_000L, TRANSIENT = 2 * 60_000L;
-    private static final int MAX_BODY = 384_000;
+    private static final int MAX_GET = 384_000, MAX_SEARCH = 900_000;
     private static final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(1, task -> {
         Thread thread = new Thread(task, "luma-lyrics");
         thread.setDaemon(true);
@@ -105,7 +108,11 @@ public final class AutoLyrics {
             nextRequestAt = Math.max(nextRequestAt, SystemClock.elapsedRealtime() + 750);
         }
         Reply found;
-        try { found = request(title, artist, album, duration); }
+        try { found = request(title, artist, album, duration, () -> {
+            synchronized (AutoLyrics.class) {
+                return ticket==generation&&isEnabled(app)&&!Thread.currentThread().isInterrupted();
+            }
+        }); }
         catch (Exception ignored) { found = new Reply(null, TRANSIENT, 0L); }
         synchronized (AutoLyrics.class) {
             long now = SystemClock.elapsedRealtime();
@@ -121,41 +128,73 @@ public final class AutoLyrics {
         }
     }
 
-    private static Reply request(String title, String artist, String album, long duration) throws Exception {
-        String query = "?track_name=" + enc(title) + "&artist_name=" + enc(artist)
-                + (album.isEmpty() ? "" : "&album_name=" + enc(album))
-                + "&duration=" + String.format(Locale.ROOT, "%.3f", duration / 1000.0);
-        HttpsURLConnection connection = (HttpsURLConnection) new URL(HOST + query).openConnection();
-        try {
-            if (Thread.currentThread().isInterrupted()) return new Reply(null, TRANSIENT, 0L);
-            connection.setRequestMethod("GET");
-            connection.setInstanceFollowRedirects(false);
-            connection.setUseCaches(false);
-            connection.setConnectTimeout(4000);
-            connection.setReadTimeout(5000);
-            connection.setRequestProperty("User-Agent", UA);
-            connection.setRequestProperty("Accept", "application/json");
-            int code = connection.getResponseCode();
-            if (code == 429 || code == 503) return new Reply(null, 0L, retry(connection));
-            if (code == 404) return new Reply(null, MISS, 0L);
-            if (code != 200) return new Reply(null, TRANSIENT, 0L);
-            String type = connection.getContentType();
-            if (type == null || !type.toLowerCase(Locale.ROOT).startsWith("application/json")) {
-                return new Reply(null, TRANSIENT, 0L);
+    private static Reply request(String title, String artist, String album, long duration,
+                                 BooleanSupplier permitted) throws Exception {
+        String identity="?track_name="+enc(title)+"&artist_name="+enc(artist);
+        if(!album.isEmpty()){
+            HttpResult exact=fetch("/api/get"+identity+"&album_name="+enc(album)
+                    +"&duration="+String.format(Locale.ROOT,"%.3f",duration/1000.0),MAX_GET,permitted);
+            if(exact.code==200){
+                LyricMatch.Record record=record(new JSONObject(exact.body));
+                if(SyncedLrc.exact(title,artist,album,duration,record.title,record.artist,record.album,record.seconds)){
+                    if(record.instrumental)return new Reply(null,MISS,0);
+                    SyncedLrc cues=record.cues(duration);
+                    if(cues!=null)return new Reply(cues,SUCCESS,0);
+                }
+            }else if(exact.code!=404){
+                return noResult(exact);
             }
-            if (connection.getContentLength() > MAX_BODY) return new Reply(null, MISS, 0L);
-            JSONObject response;
-            try (InputStream in = connection.getInputStream()) {
-                response = new JSONObject(read(in));
+            // Date/edition differences may make an exact result unavailable. Query the
+            // official structured search once, without disclosing the album a second time.
+            if(!permitted.getAsBoolean())return new Reply(null,TRANSIENT,0);
+            Thread.sleep(450);
+        }
+        HttpResult candidates=fetch("/api/search"+identity,MAX_SEARCH,permitted);
+        if(candidates.code!=200)return noResult(candidates);
+        JSONArray json=new JSONArray(candidates.body);
+        if(json.length()>20)return new Reply(null,MISS,0);
+        ArrayList<LyricMatch.Record> values=new ArrayList<>(json.length());
+        for(int i=0;i<json.length();i++){
+            JSONObject item=json.optJSONObject(i);
+            if(item!=null)values.add(record(item));
+        }
+        SyncedLrc cues=LyricMatch.search(title,artist,album,duration,values);
+        return new Reply(cues,cues==null?MISS:SUCCESS,0);
+    }
+
+    private static LyricMatch.Record record(JSONObject j) {
+        Object sync=j.opt("syncedLyrics");
+        return new LyricMatch.Record(j.optString("trackName",j.optString("name","")),
+                j.optString("artistName",""),j.optString("albumName",""),j.optDouble("duration",Double.NaN),
+                !j.has("instrumental")||j.optBoolean("instrumental",true),sync instanceof String?(String)sync:null);
+    }
+
+    private static Reply noResult(HttpResult value) {
+        return new Reply(null,value.code==404?MISS:value.delay>0?0:TRANSIENT,value.delay);
+    }
+
+    private static final class HttpResult {
+        final int code;final String body; final long delay;
+        HttpResult(int code,String body,long delay){this.code=code;this.body=body;this.delay=delay;}
+    }
+
+    private static HttpResult fetch(String path,int maximum,BooleanSupplier permitted)throws Exception {
+        HttpsURLConnection connection=(HttpsURLConnection)new URI(HOST+path).toURL().openConnection();
+        try{
+            connection.setRequestMethod("GET");connection.setInstanceFollowRedirects(false);
+            connection.setUseCaches(false);connection.setConnectTimeout(4000);connection.setReadTimeout(5000);
+            connection.setRequestProperty("User-Agent",UA);connection.setRequestProperty("Accept","application/json");
+            if(!permitted.getAsBoolean())return new HttpResult(-1,null,0);
+            int code=connection.getResponseCode();
+            if(code==429||code==503)return new HttpResult(code,null,retry(connection));
+            if(code!=200)return new HttpResult(code,null,0);
+            String type=connection.getContentType();
+            if(type==null||!type.toLowerCase(Locale.ROOT).startsWith("application/json")
+                    ||connection.getContentLength()>maximum)return new HttpResult(-1,null,0);
+            try(InputStream in=connection.getInputStream()){
+                return new HttpResult(200,read(in,maximum),0);
             }
-            if (!response.has("instrumental") || response.optBoolean("instrumental", true)
-                    || response.isNull("syncedLyrics")
-                    || !SyncedLrc.exact(title, artist, album, duration, response.optString("trackName", ""),
-                        response.optString("artistName", ""), response.optString("albumName", ""),
-                        response.optDouble("duration", Double.NaN))) return new Reply(null, MISS, 0L);
-            SyncedLrc lrc = SyncedLrc.parse(response.optString("syncedLyrics", null), duration);
-            return new Reply(lrc, lrc == null ? MISS : SUCCESS, 0L);
-        } finally { connection.disconnect(); }
+        }finally{connection.disconnect();}
     }
 
     private static long retry(HttpsURLConnection connection) {
@@ -177,13 +216,13 @@ public final class AutoLyrics {
 
     private static String enc(String s) throws Exception { return URLEncoder.encode(s, "UTF-8"); }
 
-    private static String read(InputStream in) throws IOException {
+    private static String read(InputStream in,int maximum) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] bytes = new byte[4096];
         int total = 0, n;
         long until = SystemClock.elapsedRealtime() + 6000;
         while ((n = in.read(bytes)) != -1) {
-            if ((total += n) > MAX_BODY || Thread.currentThread().isInterrupted()
+            if ((total += n) > maximum || Thread.currentThread().isInterrupted()
                     || SystemClock.elapsedRealtime() > until) throw new IOException("Invalid response");
             out.write(bytes, 0, n);
         }
