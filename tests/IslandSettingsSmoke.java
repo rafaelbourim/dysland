@@ -54,4 +54,28 @@ public class IslandSettingsSmoke {
       Assert.assertNull(Shadows.shadowOf(a).getNextStartedActivity());
       Assert.assertNotNull(ShadowAlertDialog.getLatestAlertDialog());
   }
+  @Test
+  @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+  public void oledSettingsFitBothOrientationsAndRetainReachableControls() throws Exception {
+      for(boolean landscape:new boolean[]{false,true}){
+          int w=landscape?1100:720,h=landscape?720:1060;
+          MainActivity a=open(landscape?"w840dp-h540dp-land":"w540dp-h864dp-port",w,h);
+          View root=a.findViewById(android.R.id.content);
+          Assert.assertTrue(a.pane.getMeasuredWidth()<=w);
+          Assert.assertNotNull(find(root,"Dysland"));
+          Assert.assertNotNull(find(root,"Permitir mídia e avisos"));
+          Assert.assertNotNull(find(root,"Monitor do PC"));
+          String dir=System.getProperty("dysland.screenshots");
+          if(dir!=null&& !landscape) {
+              android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(w,h,android.graphics.Bitmap.Config.ARGB_8888);
+              root.draw(new android.graphics.Canvas(bitmap));
+              Assert.assertEquals(android.graphics.Color.BLACK,bitmap.getPixel(2,2));
+              try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(dir,"Dysland-tela-inicial.png"))){
+                  Assert.assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out));
+              }
+              bitmap.recycle();
+          }
+          a.finish();
+      }
+  }
 }

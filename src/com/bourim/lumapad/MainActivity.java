@@ -12,7 +12,7 @@ import android.view.animation.PathInterpolator;
 import android.widget.*;
 
 public class MainActivity extends Activity {
-    static final int WHITE=0xffeff7fb, MUTED=0xffa8bfd0;
+    static final int WHITE=0xfff2eee6, MUTED=0xffa4a5ad;
     LinearLayout pane, preview;
     TextView state, summary, toggle, lab, longHint;
     boolean expanded;
@@ -29,10 +29,25 @@ public class MainActivity extends Activity {
         TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);return t;
     }
     TextView action(String name, boolean accent, Runnable cb){
-        TextView v=text(name,15,accent?0xff102533:WHITE);
-        v.setTypeface(Typeface.create("sans-serif-medium",0));v.setGravity(Gravity.CENTER_VERTICAL);v.setPadding(dp(17),dp(10),dp(17),dp(10));v.setMinHeight(dp(50));
-        v.setBackground(accent?surface(0xffd0eafa,0xff9eccdf,17,0):surface(0x403d667e,0x28536b82,17,0x40567389));
+        TextView v=text(name,15,accent?0xff17181c:WHITE);
+        v.setTypeface(Typeface.create("sans-serif-medium",0));
+        v.setGravity(accent?Gravity.CENTER:Gravity.CENTER_VERTICAL);
+        v.setPadding(dp(17),dp(10),dp(17),dp(10));v.setMinHeight(dp(48));
+        v.setBackground(new android.graphics.drawable.RippleDrawable(
+             android.content.res.ColorStateList.valueOf(accent?0x1814161c:0x27ffffff),
+             accent?surface(WHITE,WHITE,26,0):surface(0xff1a1b20,0xff1a1b20,23,0),null));
         v.setFocusable(true);v.setOnClickListener(w->cb.run());return v;
+    }
+    LinearLayout group(String label,int space) {
+        LinearLayout g=new LinearLayout(this);g.setOrientation(LinearLayout.VERTICAL);
+        g.setPadding(dp(8),dp(10),dp(8),dp(8));
+        g.setBackground(surface(0xff101115,0xff101115,27,0xff212227));
+        TextView head=text(label,12,MUTED);head.setPadding(dp(11),dp(3),dp(11),dp(6));
+        g.addView(head,new LinearLayout.LayoutParams(-1,-2));add(g,space);return g;
+    }
+    void row(LinearLayout g,String title,Runnable callback){
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(4);
+        g.addView(action(title,false,callback),params);
     }
     void add(View v,int space){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(space);pane.addView(v,lp);}
     void build(){
@@ -40,20 +55,51 @@ public class MainActivity extends Activity {
         expanded=false;
         ScrollView scroll=new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackground(surface(0xff132b3d,0xff0a1522,0,0));
+        scroll.setBackgroundColor(0xff000000);
+        getWindow().setStatusBarColor(0xff000000);getWindow().setNavigationBarColor(0xff000000);
         scroll.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets x=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(x.left,x.top,x.right,x.bottom);return i;});
         FrameLayout center=new FrameLayout(this);
         scroll.addView(center,new ScrollView.LayoutParams(-1,-2));
         pane=new LinearLayout(this);pane.setOrientation(LinearLayout.VERTICAL);
         int width=getResources().getConfiguration().screenWidthDp;
-        FrameLayout.LayoutParams fit=new FrameLayout.LayoutParams(width>=590?dp(550):-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
-        center.addView(pane,fit);pane.setPadding(dp(23),dp(28),dp(23),dp(28));
-        TextView brand=text("◈   LUMA PAD",12,0xffb6d7e6);brand.setLetterSpacing(.17f);add(brand,0);
-        TextView title=text("Dysland",40,WHITE);title.setTypeface(Typeface.create("sans-serif-light",0));add(title,5);
-        state=text("",14,MUTED);add(state,3);
+        FrameLayout.LayoutParams fit=new FrameLayout.LayoutParams(width>=560?dp(500):-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        center.addView(pane,fit);pane.setPadding(dp(20),dp(24),dp(20),dp(26));
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView icon=new ImageView(this);
+        int iconResource=getResources().getIdentifier("dysland","mipmap",getPackageName());
+        if(iconResource!=0)icon.setImageResource(iconResource);
+        else icon.setImageDrawable(new android.graphics.drawable.Drawable(){
+            final android.graphics.Paint ink=new android.graphics.Paint(3);
+            final android.graphics.Path path=mark();
+            android.graphics.Path mark(){
+                android.graphics.Path p=new android.graphics.Path();
+                p.moveTo(33,41);p.lineTo(63,41);p.cubicTo(70.18f,41,76,46.82f,76,54);
+                p.cubicTo(76,61.18f,70.18f,67,63,67);p.lineTo(45,67);
+                p.moveTo(33,54);p.lineTo(33,67);return p;
+            }
+            @Override public void draw(android.graphics.Canvas canvas){
+                canvas.save();canvas.translate(getBounds().left,getBounds().top);
+                canvas.scale(getBounds().width()/76f,getBounds().height()/76f);canvas.translate(-16,-16);
+                ink.setColor(0xff15171c);ink.setStyle(android.graphics.Paint.Style.FILL);
+                canvas.drawRoundRect(16,16,92,92,20,20,ink);
+                ink.setColor(WHITE);ink.setStyle(android.graphics.Paint.Style.STROKE);
+                ink.setStrokeWidth(5.5f);ink.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                ink.setStrokeJoin(android.graphics.Paint.Join.ROUND);canvas.drawPath(path,ink);canvas.restore();
+            }
+            @Override public void setAlpha(int alpha){}
+            @Override public void setColorFilter(android.graphics.ColorFilter cf){}
+            @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+        });
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(icon,new LinearLayout.LayoutParams(dp(49),dp(49)));
+        TextView title=text("Dysland",34,WHITE);title.setTypeface(Typeface.create("sans-serif-medium",0));
+        LinearLayout.LayoutParams titleParams=new LinearLayout.LayoutParams(-2,-2);titleParams.setMarginStart(dp(12));
+        header.addView(title,titleParams);add(header,0);
+        state=text("",14,MUTED);state.setPadding(dp(2),0,0,0);add(state,9);
 
-        FrameLayout stage=new FrameLayout(this);stage.setMinimumHeight(dp(124));stage.setBackground(surface(0xff122534,0xff0b1723,23,0xff355164));add(stage,18);
-        TextView tag=text("PRÉVIA INTERATIVA",10,MUTED);tag.setLetterSpacing(.12f);
+        FrameLayout stage=new FrameLayout(this);stage.setMinimumHeight(dp(126));
+        stage.setBackground(surface(0xff101115,0xff101115,27,0xff212227));add(stage,18);
+        TextView tag=text("Prévia da Ilha",12,MUTED);
         FrameLayout.LayoutParams tagLayout=new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL|Gravity.TOP);tagLayout.topMargin=dp(13);stage.addView(tag,tagLayout);
         preview=new LinearLayout(this);preview.setGravity(Gravity.CENTER);preview.setOrientation(LinearLayout.VERTICAL);preview.setPadding(dp(9),0,dp(9),0);preview.setBackground(surface(0xff080c10,0xff141d25,24,0xff344452));
         FrameLayout.LayoutParams pill=new FrameLayout.LayoutParams(dp(126),-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);pill.topMargin=dp(36);stage.addView(preview,pill);
@@ -70,13 +116,15 @@ public class MainActivity extends Activity {
             else if(!IslandService.enable(this)){Toast.makeText(this,"Conceda a sobreposição, volte e toque em Ativar ilha.",Toast.LENGTH_LONG).show();}
             else {pane.postDelayed(this::update,300);pane.postDelayed(this::update,900);}
         });add(toggle,16);
-        add(action("Aparência da Ilha",false,this::chooseTheme),11);
-        add(action("Permitir mídia e avisos",false,this::explainAccess),7);
-        add(action("Avisos de todos os apps",false,this::chooseNotice),7);
-        add(action("Letras automáticas",false,this::autoLyrics),7);
-        add(action("Capas em alta resolução",false,this::highResCovers),7);
-        add(action("Importar letra (.lrc)",false,()->startActivity(new Intent(this,LyricsActivity.class))),7);
-        add(action("Monitor do PC",false,()->startActivity(new Intent(this,RemoteActivity.class))),7);
+        LinearLayout first=group("Ilha",16);
+        row(first,"Aparência da Ilha",this::chooseTheme);
+        row(first,"Permitir mídia e avisos",this::explainAccess);
+        row(first,"Avisos de todos os apps",this::chooseNotice);
+        LinearLayout media=group("Reprodução",10);
+        row(media,"Letras automáticas",this::autoLyrics);
+        row(media,"Capas em alta resolução",this::highResCovers);
+        row(media,"Importar letra (.lrc)",()->startActivity(new Intent(this,LyricsActivity.class)));
+        add(action("Monitor do PC",false,()->startActivity(new Intent(this,RemoteActivity.class))),10);
         setContentView(scroll);
         scroll.requestApplyInsets();update();paintThemePreview();
     }
@@ -128,7 +176,7 @@ public class MainActivity extends Activity {
     void autoLyrics(){
         final boolean on=AutoLyrics.isEnabled(this);
         new AlertDialog.Builder(this).setTitle("Letras automáticas")
-          .setMessage(on?"O Dysland usa o LRCLIB para buscar letras sincronizadas.":"Ao ativar, o Luma Pad envia título, artista, álbum e duração da faixa ao LRCLIB, quando você expande a ilha. Não envia áudio nem dados de conta. Se não achar uma letra sincronizada, não mostra aviso.")
+          .setMessage(on?"O Dysland usa o LRCLIB para buscar letras sincronizadas.":"Ao ativar, o Dysland envia título, artista, álbum e duração da faixa ao LRCLIB, quando você expande a ilha. Não envia áudio nem dados de conta. Se não achar uma letra sincronizada, não mostra aviso.")
           .setNegativeButton("Cancelar",null)
           .setPositiveButton(on?"Desativar":"Ativar",(d,b)->AutoLyrics.setEnabled(this,!on)).show();
     }

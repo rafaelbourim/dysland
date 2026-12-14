@@ -30,3 +30,4 @@ As versões anteriores foram recuperadas do desenvolvimento local. Cada etiqueta
 | 0.5.0 | Capa mais visível no modo claro |
 | 0.5.1 | Identidade Dysland |
 | 0.5.2 | Ícone minimalista aprovado |
+| **0.5.3** | Nova tela inicial OLED: controles arredondados, organização mais simples e identidade aprovada mantida. É a versão de referência atual. |
