@@ -20,20 +20,54 @@ import java.util.*;
 public class MainActivity extends Activity {
   final static int WHITE=0xfff5fafc, MUTED=0xffb3c5d1, INK=0xff102435;
   android.content.SharedPreferences prefs;
-  FrameLayout outer; LinearLayout screen, hero, dock; GridLayout grid;
+  FrameLayout outer; LinearLayout screen, hero, dock, grid;
   EditText search; TextView empty; boolean light; boolean library;
   final ArrayList<App> apps=new ArrayList<>();
+  String initialization=""; boolean recovering=false;
   static class App { ComponentName component; CharSequence name; Drawable icon; App(ComponentName c,CharSequence n,Drawable i){component=c;name=n;icon=i;} }
   int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
-  @Override public void onCreate(Bundle b){super.onCreate(b); prefs=getSharedPreferences("pad",0); light=prefs.getBoolean("light",false); scan(); render();}
-  @Override public void onResume(){super.onResume();if(prefs!=null){scan(); if(grid!=null){populate();renderDock();}}}
-  @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);render();}
+  @Override public void onCreate(Bundle b){
+    super.onCreate(b);
+    prefs=getSharedPreferences("pad",0); light=prefs.getBoolean("light",false);
+    startHome();
+  }
+  void startHome(){
+    try {
+      recovering=false;initialization="Lista de aplicativos";scan();
+      initialization="Tela inicial";render();
+    } catch (RuntimeException|LinkageError e) { safeHome(e); }
+  }
+  @Override public void onResume(){
+    super.onResume();
+    if(prefs!=null&&!recovering&&grid!=null)try{initialization="Atualização dos aplicativos";scan();populate();renderDock();}catch(RuntimeException|LinkageError e){safeHome(e);}
+  }
+  @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(!recovering)startHome();}
+  void safeHome(Throwable failure) {
+    recovering=true;grid=null;
+    android.util.Log.e("LumaPad",initialization,failure);
+    LinearLayout basic=col();pad(basic,24,32);basic.setGravity(Gravity.CENTER_VERTICAL);
+    basic.setBackgroundColor(0xff0b1927);
+    TextView h=text("Luma Pad",29,WHITE);bold(h);basic.addView(h);
+    basic.addView(text("A tela inicial abriu no modo de recuperação.",16,WHITE));gap(basic,16);
+    basic.addView(text("Etapa: "+initialization+" / "+failure.getClass().getSimpleName(),13,MUTED));gap(basic,16);
+    basic.addView(button("Tentar de novo",this::startHome));gap(basic,8);
+    basic.addView(button("Voltar para tela inicial padrão",()->setting(Settings.ACTION_HOME_SETTINGS)));
+    setContentView(basic);
+  }
   void scan(){
     PackageManager pm=getPackageManager();
     List<ResolveInfo> found=pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0);
     apps.clear(); HashSet<ComponentName> seen=new HashSet<>();
     for(ResolveInfo info:found){ActivityInfo a=info.activityInfo; if(a==null||a.packageName.equals(getPackageName()))continue;
-      ComponentName c=new ComponentName(a.packageName,a.name);if(seen.add(c))apps.add(new App(c,info.loadLabel(pm),info.loadIcon(pm)));
+      ComponentName c=new ComponentName(a.packageName,a.name);
+      if(!seen.add(c))continue;
+      CharSequence label;
+      Drawable icon;
+      try{label=info.loadLabel(pm);}catch(RuntimeException unavailable){label=a.packageName;}
+      try{icon=info.loadIcon(pm);}catch(RuntimeException unavailable){icon=pm.getDefaultActivityIcon();}
+      if(label==null || label.length()==0)label=a.packageName;
+      if(icon==null) icon=pm.getDefaultActivityIcon();
+      apps.add(new App(c,label,icon));
     }
     Collator col=Collator.getInstance();apps.sort((a,b)->col.compare(a.name.toString(),b.name.toString()));
   }
@@ -52,12 +86,20 @@ public class MainActivity extends Activity {
   void render(){
     final String savedQuery=search!=null&&library?search.getText().toString():"";
     if(android.os.Build.VERSION.SDK_INT<35)getWindow().setDecorFitsSystemWindows(false);
-    WindowInsetsController barsController=getWindow().getInsetsController();
-    if(barsController!=null){int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;barsController.setSystemBarsAppearance(light?mask:0,mask);}
     outer=new FrameLayout(this); outer.addView(new Backdrop(),new FrameLayout.LayoutParams(-1,-1));
     screen=col(); FrameLayout.LayoutParams content=new FrameLayout.LayoutParams(-1,-1); outer.addView(screen,content);
     screen.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets bars=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());int g=dp(getResources().getConfiguration().screenWidthDp>=690?36:17);v.setPadding(g+bars.left,dp(8)+bars.top,g+bars.right,dp(12)+bars.bottom);return i;});
-    setContentView(outer); screen.requestApplyInsets();
+    setContentView(outer);
+    final FrameLayout installed=outer;
+    installed.post(()->{
+      if(installed!=outer || recovering || isFinishing())return;
+      WindowInsetsController controls=installed.getWindowInsetsController();
+      if(controls!=null){
+        int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        controls.setSystemBarsAppearance(light?mask:0,mask);
+      }
+      installed.requestApplyInsets();
+    });
     LinearLayout bar=row();
     TextView mark=text("◈  Luma Pad",16,fg());bold(mark);mark.setLetterSpacing(.035f);
     bar.addView(mark,new LinearLayout.LayoutParams(0,dp(46),1));
@@ -83,7 +125,7 @@ public class MainActivity extends Activity {
     ScrollView scroll=new ScrollView(this);scroll.setClipToPadding(false);scroll.setVerticalScrollBarEnabled(false);
     LinearLayout body=col();
     empty=text("",14,muted());empty.setGravity(Gravity.CENTER);pad(empty,10,18);body.addView(empty);
-    grid=new GridLayout(this);grid.setColumnCount(columns());grid.setUseDefaultMargins(false);body.addView(grid,new LinearLayout.LayoutParams(-1,-2));
+    grid=col();body.addView(grid,new LinearLayout.LayoutParams(-1,-2));
     scroll.addView(body,new ScrollView.LayoutParams(-1,-2));screen.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
     dock=row();dock.setGravity(Gravity.CENTER);dock.setBackground(glass(27));pad(dock,6,6);
     LinearLayout.LayoutParams dockLp=new LinearLayout.LayoutParams(-2,-2);dockLp.gravity=Gravity.CENTER_HORIZONTAL;dockLp.topMargin=dp(10);screen.addView(dock,dockLp);
@@ -92,23 +134,29 @@ public class MainActivity extends Activity {
   int columns(){int w=getResources().getConfiguration().screenWidthDp;return w>=780?8:w>=590?7:w>=445?6:w>=355?5:4;}
   void populate(){
     if(grid==null)return;grid.removeAllViews();int cols=columns(),count=0;
+    LinearLayout line=null;
     String q=search==null?"":java.text.Normalizer.normalize(search.getText().toString().trim().toLowerCase(Locale.ROOT),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","");
     for(App a:apps){
       String n=java.text.Normalizer.normalize(a.name.toString().toLowerCase(Locale.ROOT),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","");
       if(!n.contains(q))continue;
-      GridLayout.LayoutParams p=new GridLayout.LayoutParams(GridLayout.spec(count/cols),GridLayout.spec(count%cols,1f));
-      p.width=0;p.height=dp(80);grid.addView(tile(a,false),p);count++;
+      if(count%cols==0){
+        line=row();line.setBaselineAligned(false);
+        grid.addView(line,new LinearLayout.LayoutParams(-1,dp(80)));
+      }
+      if(line!=null)line.addView(tile(a,false),new LinearLayout.LayoutParams(0,-1,1));
+      count++;
     }
+    if(line!=null)for(int remaining=(cols-count%cols)%cols;remaining>0;remaining--)
+      line.addView(new Space(this),new LinearLayout.LayoutParams(0,-1,1));
     empty.setText(apps.isEmpty()?"Nenhum app disponível":"Nenhum app encontrado");empty.setVisibility(count==0?View.VISIBLE:View.GONE);
   }
   View tile(App a,boolean isDock){
     LinearLayout t=col();t.setGravity(Gravity.CENTER);t.setContentDescription(a.name);t.setFocusable(true);t.setPadding(dp(3),dp(2),dp(3),dp(2));
     ImageView icon=new ImageView(this);
-    Drawable d=a.icon.getConstantState()==null?a.icon:a.icon.getConstantState().newDrawable();
-    if(d instanceof AdaptiveIconDrawable){
-      AdaptiveIconDrawable adaptive=(AdaptiveIconDrawable)d;
-      icon.setImageDrawable(new SquareIcon(adaptive.getBackground(),adaptive.getForeground()));
-    } else {icon.setImageDrawable(d);}
+    try {
+      Drawable.ConstantState state=a.icon.getConstantState();
+      icon.setImageDrawable(state==null?a.icon:state.newDrawable(getResources()).mutate());
+    } catch(RuntimeException e) { icon.setImageResource(android.R.drawable.sym_def_app_icon); }
     icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
     t.addView(icon,new LinearLayout.LayoutParams(dp(isDock?37:44),dp(isDock?37:44)));
     if(!isDock){TextView label=text(a.name.toString(),11,fg());label.setMaxLines(1);label.setEllipsize(android.text.TextUtils.TruncateAt.END);label.setGravity(Gravity.CENTER);t.addView(label,new LinearLayout.LayoutParams(-1,dp(20)));}
@@ -173,30 +221,12 @@ public class MainActivity extends Activity {
     TextView pill=button("●   Ilha   ·   Toque para expandir",()->{});pill.setTextColor(WHITE);pill.setBackground(ink(0xff0e1a26,0xff101318,26,0xff325164));
     gap(wrap,9);wrap.addView(pill);boolean[] expanded={false};
     pill.setOnClickListener(v->{expanded[0]=!expanded[0];pill.animate().cancel();pill.setAlpha(.55f);pill.setScaleX(.96f);pill.setText(expanded[0]?"Luma Pad\nTimer e controles de mídia":"●   Ilha   ·   Toque para expandir");pill.setMinHeight(dp(expanded[0]?84:46));pill.animate().alpha(1).scaleX(1).setDuration(200).start();});
+    pill.setOnLongClickListener(v->{if(!expanded[0])v.performClick();return true;});
     AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Experimente a ilha").setView(wrap).setPositiveButton("Fechar",null).create();dlg.show();
     wrap.setBackgroundColor(light?0xffe8f1f8:0xff152335);
   }
   void setting(String action){try{startActivity(new Intent(action));}catch(ActivityNotFoundException e){toast("Procure Aplicativos padrão nas Configurações.");}}
   void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
-  static class SquareIcon extends Drawable {
-    final Drawable background, foreground;
-    final android.graphics.Path mask=new android.graphics.Path();
-    SquareIcon(Drawable b,Drawable f){background=b;foreground=f;}
-    @Override protected void onBoundsChange(android.graphics.Rect r){
-      if(background!=null)background.setBounds(r);
-      int dx=Math.round(r.width()*.09f),dy=Math.round(r.height()*.09f);
-      if(foreground!=null)foreground.setBounds(r.left-dx,r.top-dy,r.right+dx,r.bottom+dy);
-      mask.reset();mask.addRoundRect(new android.graphics.RectF(r),r.width()*.23f,r.width()*.23f,android.graphics.Path.Direction.CW);
-    }
-    @Override public void draw(android.graphics.Canvas canvas){
-      int save=canvas.save();canvas.clipPath(mask);if(background!=null)background.draw(canvas);if(foreground!=null)foreground.draw(canvas);canvas.restoreToCount(save);
-    }
-    @Override public void setAlpha(int alpha){if(background!=null)background.setAlpha(alpha);if(foreground!=null)foreground.setAlpha(alpha);}
-    @Override public void setColorFilter(android.graphics.ColorFilter f){if(background!=null)background.setColorFilter(f);if(foreground!=null)foreground.setColorFilter(f);}
-    @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
-    @Override public int getIntrinsicWidth(){return 64;}
-    @Override public int getIntrinsicHeight(){return 64;}
-  }
   class Backdrop extends View {
     android.graphics.Paint p=new android.graphics.Paint(3);
     Backdrop(){super(MainActivity.this);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}

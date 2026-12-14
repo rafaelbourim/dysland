@@ -5,3 +5,4 @@ As versões anteriores foram recuperadas do desenvolvimento local. Cada etiqueta
 | Versão | Registro |
 |:--|:--|
 | 0.1 | Protótipo inicial da Ilha |
+| 0.1.1 | Revisão do protótipo inicial |
