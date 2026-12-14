@@ -705,8 +705,6 @@ public final class IslandService extends Service {
             monitorMode=true;expanded=true;monitorPanel.reload();adjust();
         });
         lyrics = text("", 19);
-        lyrics.setMaxLines(2);
-        lyrics.setEllipsize(TextUtils.TruncateAt.END);
         ui.addView(compact,new LinearLayout.LayoutParams(-1,dp(46)));
         details=new LinearLayout(this);details.setOrientation(LinearLayout.VERTICAL);details.setVisibility(View.GONE);
         details.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
@@ -714,6 +712,13 @@ public final class IslandService extends Service {
         LinearLayout mediaLane=new LinearLayout(this);mediaLane.setOrientation(LinearLayout.VERTICAL);
         mediaLane.setPadding(dp(4),0,dp(7),dp(2));
         wordLane=new FrameLayout(this){
+            @Override protected void onMeasure(int wSpec,int hSpec){
+                super.onMeasure(wSpec,hSpec);
+                if(lyrics==null||lyricNext==null||lyricPrevious==null)return;
+                int height=getPaddingTop()+getPaddingBottom()+dp(12);
+                for(TextView line:new TextView[]{lyricPrevious,lyrics,lyricNext})height+=line.getMeasuredHeight();
+                setMeasuredDimension(getMeasuredWidth(),resolveSize(Math.max(getSuggestedMinimumHeight(),height),hSpec));
+            }
             @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
                 TextView[] live={lyricPrevious,lyrics,lyricNext};
                 if(lyrics==null||lyricNext==null||lyricPrevious==null){super.onLayout(changed,l,t,r,b);return;}
@@ -786,7 +791,9 @@ public final class IslandService extends Service {
         final float scaled=getResources().getDisplayMetrics().scaledDensity;
         lyricRowHeight=Math.max(dp(46),Math.round((wide?22:19)*scaled*2.2f));
         for(TextView line:new TextView[]{lyrics,lyricPrevious,lyricNext,lyricOutgoing}){
-            line.setMinHeight(0);line.setMaxLines(2);line.setEllipsize(TextUtils.TruncateAt.END);
+            line.setMinHeight(0);line.setMaxLines(Integer.MAX_VALUE);line.setEllipsize(null);
+            line.setHorizontallyScrolling(false);line.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+            line.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
             line.setGravity(Gravity.CENTER);line.setIncludeFontPadding(false);
             styleLyric(line,line==lyrics||line==lyricOutgoing);
         }
@@ -798,7 +805,8 @@ public final class IslandService extends Service {
         wordLane.addView(lyrics,new FrameLayout.LayoutParams(-1,-2));
         LinearLayout mainRow=new LinearLayout(this);mainRow.setGravity(Gravity.CENTER_VERTICAL);mainRow.setBaselineAligned(false);
         mainRow.addView(mediaLane,new LinearLayout.LayoutParams(0,-2,1.25f));
-        mainRow.addView(wordLane,new LinearLayout.LayoutParams(0,lyricRowHeight*3+dp(12),0f));
+        wordLane.setMinimumHeight(lyricRowHeight*3+dp(12));
+        mainRow.addView(wordLane,new LinearLayout.LayoutParams(0,-2,0f));
         FrameLayout shell=new FrameLayout(this);mediaShell=shell;shell.setPadding(0,dp(9),0,dp(9));shell.setMinimumHeight(dp(wide?168:156));
         spotifyButton=new ImageButton(this);
         spotifyButton.setBackgroundColor(Color.TRANSPARENT);
@@ -1059,7 +1067,7 @@ public final class IslandService extends Service {
         @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
     }
     private TextView neighbor(){
-        TextView t=text("",14);t.setMinHeight(0);t.setMaxLines(1);t.setEllipsize(TextUtils.TruncateAt.END);
+        TextView t=text("",14);t.setMinHeight(0);
         t.setTextColor(0xffc3c1c7);t.setGravity(Gravity.CENTER);t.setIncludeFontPadding(false);t.setPadding(0,dp(2),0,dp(2));return t;
     }
 

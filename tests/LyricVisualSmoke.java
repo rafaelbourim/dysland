@@ -93,8 +93,32 @@ public class LyricVisualSmoke {
             layout(dp);
             Assert.assertEquals(Math.round(6*density),middle.getTop()-first.getBottom());
             Assert.assertEquals(Math.round(6*density),last.getTop()-middle.getBottom());
-            Assert.assertEquals(2,middle.getLineCount());
+            Assert.assertTrue(middle.getLineCount()>=2);
+            Assert.assertEquals(middle.length(),middle.getLayout().getLineEnd(middle.getLineCount()-1));
+            for(int i=0;i<middle.getLineCount();i++)Assert.assertEquals(0,middle.getLayout().getEllipsisCount(i));
             Assert.assertTrue(first.getTop()>=0&&last.getBottom()<=lane.getHeight());
+        }
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test public void keepsAllCharactersOfThreeLongVerses() {
+        String[] headings={
+            "O verso anterior precisa aparecer por inteiro quando a coluna estreita acompanha cada palavra",
+            "Mesmo quando o verso principal passa de duas linhas, o final da frase deve continuar legível, sem reticências na coluna de letras",
+            "O próximo verso também quebra, ganha espaço e mantém a margem uniforme até a passagem seguinte"};
+        rows(headings,1000);end("lyricPresence");end("lyricColumnMotion");
+        for(int dp:new int[]{320,452,720}){
+            layout(dp);
+            TextView[] verses={ReflectionHelpers.getField(service,"lyricPrevious"),ReflectionHelpers.getField(service,"lyrics"),ReflectionHelpers.getField(service,"lyricNext")};
+            int last=-1;
+            for(int k=0;k<3;k++){
+                TextView v=verses[k];Assert.assertEquals(headings[k],v.getText().toString());
+                Assert.assertEquals(headings[k].length(),v.getLayout().getLineEnd(v.getLineCount()-1));
+                for(int i=0;i<v.getLineCount();i++)Assert.assertEquals(0,v.getLayout().getEllipsisCount(i));
+                if(last>=0)Assert.assertEquals(Math.round(6*density),v.getTop()-last);
+                last=v.getBottom();
+            }
+            Assert.assertTrue("stack not clipped",last<=lane.getMeasuredHeight());
         }
     }
 
