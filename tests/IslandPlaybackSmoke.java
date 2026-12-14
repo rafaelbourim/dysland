@@ -54,9 +54,26 @@ public class IslandPlaybackSmoke {
     notice.sync(recent,180);
     Assert.assertNotNull(notice.bubble);
     Assert.assertEquals(View.GONE,notice.body.getVisibility());
+    Assert.assertEquals(notice.bubble.getPaddingLeft(),notice.bubble.getPaddingRight());
+    Assert.assertEquals(notice.bubble.getPaddingTop(),notice.bubble.getPaddingBottom());
+    notice.name.setText("SMS");
+    int shortWidth=notice.layout().width;
+    Assert.assertEquals(notice.naturalWidth(),shortWidth);
+    notice.name.setText("Mensagens do Galaxy");
+    Assert.assertTrue(notice.layout().width>shortWidth);
     notice.bubble.performClick();
     Assert.assertEquals(View.VISIBLE,notice.body.getVisibility());
     Assert.assertTrue(notice.body.getText().toString().contains("Mensagem que só aparece"));
+    notice.body.setText("Olá");
+    int expandedShort=notice.layout().width;
+    Assert.assertEquals(notice.naturalWidth(),expandedShort);
+    notice.body.setText(new String(new char[6]).replace("\0","Mensagem longa: este trecho deve quebrar linhas e não atravessar as margens da tela. "));
+    Assert.assertTrue(notice.layout().width>expandedShort);
+    Assert.assertTrue(notice.layout().width<=(int)(286*s.getResources().getDisplayMetrics().density+.5f));
+    for(String field:new String[]{"mediaShell","wordLane","player","actionRail","trackTitle","spotifyButton","progress"}){
+        View surface=ReflectionHelpers.getField(s,field);
+        Assert.assertNull(surface.getBackground());Assert.assertNull(surface.getForeground());
+    }
     Assert.assertEquals("Azul Noturno",summary.getText().toString());
     ReflectionHelpers.callInstanceMethod(s,"toggleExpanded");
     TextView title=ReflectionHelpers.getField(s,"trackTitle");

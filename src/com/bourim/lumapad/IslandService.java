@@ -246,7 +246,7 @@ public final class IslandService extends Service {
             if(TextUtils.isEmpty(realTrack))realTrack=metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
         }
         String track = TextUtils.isEmpty(realTrack) ? "Mídia" : realTrack;
-        if(notices!=null)notices.sync(IslandNotifications.recent(this),currentWidth);
+        if(notices!=null)notices.sync(IslandNotifications.recent(this),currentWidth,pill==null?dp(46):pill.getHeight());
         String label=controller!=null?track:"";
         if(panelOpen&&controller==null)label="Sem reprodução";
         idleHandle.setVisibility(!panelOpen&&controller==null?View.VISIBLE:View.GONE);
@@ -479,7 +479,12 @@ public final class IslandService extends Service {
         lyricPresence.addUpdateListener(a->{
             float u=(Float)a.getAnimatedValue(),alpha=from+(to-from)*u;
             wordLane.setAlpha(alpha);wordLane.setTranslationY((1-alpha)*dp(6)*(visible?1:-1));
-            blur(wordLane,(1-alpha)*2.2f,(1-alpha)*6.4f);
+            // Apply effects to text only: the column never becomes a visible compositing surface.
+            for(TextView line:new TextView[]{lyricPrevious,lyrics,lyricNext}){
+                boolean active=(line==lyricPrevious?0:line==lyrics?1:2)==activeLyricSlot;
+                blur(line,(active?0:LyricMotionStyle.SECONDARY_BLUR_X)+(1-alpha)*1.7f,
+                          (active?0:LyricMotionStyle.SECONDARY_BLUR_Y)+(1-alpha)*4.4f);
+            }
         });
         lyricPresence.addListener(new android.animation.AnimatorListenerAdapter(){
             @Override public void onAnimationEnd(android.animation.Animator a){
@@ -797,6 +802,16 @@ public final class IslandService extends Service {
         });
         monitorPanel.setVisibility(View.GONE);details.addView(monitorPanel,new LinearLayout.LayoutParams(-1,-2));
         ui.addView(details);
+        // One background belongs to the root. Nothing inside it paints another plate or border.
+        for(View clear:new View[]{details,mediaShell,mediaLane,wordLane,mainRow,wholeRow,actionRail,
+                nowPlaying,player,timeRow,progress,trackTitle,trackArtist,lyrics,lyricPrevious,lyricNext,lyricOutgoing,
+                playedAt,lengthLabel,shuffleButton,saveButton,previousButton,nextButton,playbackButton,spotifyButton,pcButton}){
+            clear.setBackground(null);clear.setForeground(null);clear.setOutlineProvider(null);
+            clear.setStateListAnimator(null);clear.setElevation(0f);clear.setDefaultFocusHighlightEnabled(false);
+        }
+        for(ImageButton button:new ImageButton[]{shuffleButton,saveButton,previousButton,nextButton,playbackButton,spotifyButton,pcButton}){
+            button.setOnFocusChangeListener((v,focused)->v.setAlpha(focused&&!v.isInTouchMode()?.74f:1f));
+        }
         playbackButton.setVisibility(View.GONE);
         try {
             wm.addView(ui, layout());
@@ -855,7 +870,7 @@ public final class IslandService extends Service {
         active.measure(View.MeasureSpec.makeMeasureSpec(finish,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
         final int toHeight=open?Math.max(dp(46),active.getMeasuredHeight()):dp(46);
         if(!smooth){
-            panel.setAlpha(1);panel.setTranslationY(0);blur(panel,0);artwork.setMix(toArt);resize(active,bounds,finish);return;
+            panel.setAlpha(1);panel.setTranslationY(0);blur(trackTitle,0);blur(trackArtist,0);artwork.setMix(toArt);resize(active,bounds,finish);return;
         }
         morph=android.animation.ValueAnimator.ofFloat(0,1);
         morph.setDuration(open?360:295);
@@ -867,7 +882,11 @@ public final class IslandService extends Service {
             float visible=open?t:1-t;
             panel.setAlpha(.18f+.82f*visible);
             panel.setTranslationY((1-visible)*dp(open?-5:5));
-            blur(panel,(1-visible)*3.4f);
+            // Blur foreground glyphs, never the whole remote or media card rectangle.
+            if(!monitorMode){
+                blur(trackTitle,(1-visible)*2.8f,(1-visible)*4.1f);
+                blur(trackArtist,(1-visible)*2.8f,(1-visible)*4.1f);
+            }
             bounds.height=Math.round(fromHeight+(toHeight-fromHeight)*t);
             resize(active,bounds,Math.round(fromWidth+(finish-fromWidth)*t));
         });
@@ -875,7 +894,7 @@ public final class IslandService extends Service {
             @Override public void onAnimationEnd(android.animation.Animator a){
                 if(active!=pill)return;
                 closingPanel=false;
-                panel.setAlpha(1);panel.setTranslationY(0);blur(panel,0);artwork.setMix(toArt);
+                panel.setAlpha(1);panel.setTranslationY(0);blur(trackTitle,0);blur(trackArtist,0);artwork.setMix(toArt);
                 if(!open){
                     panel.setVisibility(View.GONE);compact.setVisibility(View.VISIBLE);monitorMode=false;
                     compact.setAlpha(.30f);compact.animate().alpha(1).setDuration(105).start();

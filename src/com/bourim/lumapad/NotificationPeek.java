@@ -1,13 +1,12 @@
 package com.bourim.lumapad;
 import android.content.*;
 import android.content.pm.*;
-import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.text.TextUtils;
+import android.text.Layout;
 import android.view.*;
 import android.widget.*;
 
@@ -15,12 +14,13 @@ import android.widget.*;
 final class NotificationPeek {
     final Context app;final WindowManager manager;final Handler main=new Handler(Looper.getMainLooper());
     LinearLayout bubble;TextView name,body;ImageView icon;
-    IslandNotifications.Cue cue;boolean expanded;int mainWidth;long seen=-1;
+    IslandNotifications.Cue cue;boolean expanded;int mainWidth,mainHeight;long seen=-1;
     final Runnable timeout=()->hide(true);
     NotificationPeek(Context c,WindowManager m){app=c;manager=m;}
     int dp(float x){return Math.round(x*app.getResources().getDisplayMetrics().density);}
-    void sync(IslandNotifications.Cue fresh,int primaryWidth){
-        mainWidth=primaryWidth;
+    void sync(IslandNotifications.Cue fresh,int primaryWidth){sync(fresh,primaryWidth,dp(46));}
+    void sync(IslandNotifications.Cue fresh,int primaryWidth,int primaryHeight){
+        mainWidth=primaryWidth;mainHeight=Math.max(primaryHeight,dp(46));
         if(!IslandNotifications.unlocked(app)){hide(false);return;}
         if(fresh!=null&&fresh.at!=seen){
             seen=fresh.at;cue=fresh;
@@ -39,15 +39,18 @@ final class NotificationPeek {
         }else if(bubble!=null)place();
     }
     private void create(){
-        LinearLayout v=new LinearLayout(app);v.setOrientation(LinearLayout.VERTICAL);v.setPadding(dp(9),dp(5),dp(11),dp(5));v.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout v=new LinearLayout(app);v.setOrientation(LinearLayout.VERTICAL);v.setPadding(dp(8),dp(7),dp(8),dp(7));v.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff162637,0xff080d15});
         g.setCornerRadius(dp(19));g.setStroke(dp(1),0x70597c9d);v.setBackground(g);v.setClipToOutline(true);v.setElevation(dp(4));
         LinearLayout header=new LinearLayout(app);header.setGravity(Gravity.CENTER_VERTICAL);
         icon=new ImageView(app);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);header.addView(icon,new LinearLayout.LayoutParams(dp(21),dp(21)));
-        name=new TextView(app);name.setTextColor(0xffeff5fc);name.setTextSize(12);name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.END);name.setGravity(Gravity.CENTER_VERTICAL);name.setPadding(dp(7),0,0,0);
-        header.addView(name,new LinearLayout.LayoutParams(0,dp(27),1));v.addView(header);
-        body=new TextView(app);body.setTextColor(0xffd9e6f4);body.setTextSize(13);body.setPadding(dp(2),dp(3),dp(2),dp(5));body.setMaxLines(9);body.setEllipsize(TextUtils.TruncateAt.END);body.setVisibility(View.GONE);
-        v.addView(body,new LinearLayout.LayoutParams(-1,-2));
+        name=new TextView(app);name.setTextColor(0xffeff5fc);name.setTextSize(12);name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.END);name.setGravity(Gravity.CENTER_VERTICAL);name.setPadding(0,0,0,0);name.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams title=new LinearLayout.LayoutParams(0,dp(24),1);
+        title.leftMargin=dp(6);header.addView(name,title);
+        v.addView(header,new LinearLayout.LayoutParams(-1,-2));
+        body=new TextView(app);body.setTextColor(0xffd9e6f4);body.setTextSize(13);body.setIncludeFontPadding(false);body.setHorizontallyScrolling(false);body.setPadding(0,0,0,0);body.setMaxLines(9);body.setEllipsize(TextUtils.TruncateAt.END);body.setVisibility(View.GONE);
+        LinearLayout.LayoutParams detail=new LinearLayout.LayoutParams(-1,-2);
+        detail.topMargin=dp(5);v.addView(body,detail);
         v.setFocusable(true);v.setOnClickListener(w->reveal());bubble=v;
         try{manager.addView(v,layout());}catch(RuntimeException e){bubble=null;}
     }
@@ -60,17 +63,38 @@ final class NotificationPeek {
         body.setText(content.isEmpty()?"Abra a notificação no painel do Android.":content);
         body.setVisibility(View.VISIBLE);place();main.removeCallbacks(timeout);main.postDelayed(timeout,8500);
     }
-    private WindowManager.LayoutParams layout(){
+    int naturalWidth(){
+        if(bubble==null)return dp(16);
+        int header=dp(21)+dp(6)+(int)Math.ceil(Layout.getDesiredWidth(name.getText(),name.getPaint()));
+        int detail=expanded?(int)Math.ceil(Layout.getDesiredWidth(body.getText(),body.getPaint())):0;
+        return bubble.getPaddingLeft()+Math.max(header,detail)+bubble.getPaddingRight();
+    }
+    WindowManager.LayoutParams layout(){
         int screen=app.getResources().getDisplayMetrics().widthPixels;
-        int middle=screen/2, edge=middle+mainWidth/2;
-        int avail=screen-edge-dp(6);
-        int width=expanded?Math.min(dp(278),screen-dp(18)):Math.min(dp(151),Math.max(dp(74),avail-dp(4)));
-        int left=expanded?Math.max(dp(9),Math.min(edge+dp(6),screen-width-dp(9))):Math.max(dp(4),Math.min(edge+dp(5),screen-width-dp(6)));
+        try{int live=manager.getCurrentWindowMetrics().getBounds().width();if(live>0)screen=live;}
+        catch(RuntimeException e){/* display metrics still bound the window */}
+        int edge=screen/2+mainWidth/2,pad=dp(8),gap=dp(5);
+        int max=Math.max(1,Math.min(dp(expanded?286:176),screen-2*pad));
+        int width=Math.min(max,naturalWidth());
+        boolean side=edge+gap+width<=screen-pad;
+        int left=side?edge+gap:Math.max(pad,Math.min(edge-width,screen-width-pad));
         WindowManager.LayoutParams q=new WindowManager.LayoutParams(width,-2,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
           WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
-        q.gravity=Gravity.TOP|Gravity.LEFT;q.x=left;q.y=expanded?dp(51):dp(11);return q;
+        q.setFitInsetsTypes(WindowInsets.Type.statusBars()|WindowInsets.Type.displayCutout());
+        q.gravity=Gravity.TOP|Gravity.LEFT;q.x=left;q.y=side?(expanded?dp(8):dp(10)):dp(6)+mainHeight+gap;
+        return q;
     }
-    private void place(){if(bubble==null)return;try{manager.updateViewLayout(bubble,layout());}catch(RuntimeException e){hide(false);}}
+    private void place(){
+        if(bubble==null)return;
+        try{
+            WindowManager.LayoutParams next=layout();
+            if(bubble.getLayoutParams() instanceof WindowManager.LayoutParams){
+                WindowManager.LayoutParams old=(WindowManager.LayoutParams)bubble.getLayoutParams();
+                if(old.width==next.width&&old.x==next.x&&old.y==next.y)return;
+            }
+            manager.updateViewLayout(bubble,next);
+        }catch(RuntimeException e){hide(false);}
+    }
     void hide(boolean animated){
         main.removeCallbacks(timeout);LinearLayout old=bubble;bubble=null;cue=null;expanded=false;
         if(old==null)return;old.animate().cancel();
