@@ -259,7 +259,11 @@ public final class IslandService extends Service {
             realTrack=metadata.getString(MediaMetadata.METADATA_KEY_TITLE);
             if(TextUtils.isEmpty(realTrack))realTrack=metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
         }
-        String track = TextUtils.isEmpty(realTrack) ? "Mídia" : realTrack;
+        // The player may supply separate catalogue and presentation titles. Keep
+        // the former for matching the recording, but honor the latter in both labels.
+        String displayTrack=metadata==null?null:metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
+        String track=TextUtils.isEmpty(displayTrack)||displayTrack.trim().isEmpty()
+                ? (TextUtils.isEmpty(realTrack)?"Mídia":realTrack) : displayTrack;
         if(notices!=null)notices.sync(IslandNotifications.recent(this),currentWidth,pill==null?dp(46):pill.getHeight());
         String label=controller!=null?track:"";
         if(panelOpen&&controller==null)label="Sem reprodução";
@@ -276,7 +280,7 @@ public final class IslandService extends Service {
         if(TextUtils.isEmpty(artist)&&metadata!=null)artist=metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
         smoothLabel(trackTitle,track);
         smoothLabel(trackArtist,TextUtils.isEmpty(artist)?"":artist);
-        String key=controller==null?"":controller.getSessionToken().hashCode()+"/"+track+"/"+artist;
+        String key=controller==null?"":controller.getSessionToken().hashCode()+"/"+realTrack+"/"+artist;
         if(!key.equals(mediaKey)){mediaKey=key;missingCoverAt=SystemClock.elapsedRealtime();}
         android.graphics.Bitmap art=bestCover(metadata);
         if(art!=null&&(!key.equals(coverKey)||pixelArea(art)>pixelArea(recentCover)*1.32)){

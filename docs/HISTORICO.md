@@ -22,3 +22,4 @@ As versões anteriores foram recuperadas do desenvolvimento local. Cada etiqueta
 | 0.4.2 | Ilha mais larga com altura fixa |
 | 0.4.3 | Trajetória contínua entre versos |
 | 0.4.4 | Mais respiro na cápsula de notificação |
+| 0.4.5 | Título de exibição preserva a grafia do player |

@@ -82,6 +82,27 @@ public class IslandPlaybackSmoke {
     TextView artist=ReflectionHelpers.getField(s,"trackArtist");
     Assert.assertEquals("Azul Noturno",title.getText().toString());
     Assert.assertEquals("Banda Teste",artist.getText().toString());
+    android.animation.ValueAnimator settle=ReflectionHelpers.getField(s,"morph");
+    if(settle!=null)settle.end();
+    shim.setMetadata(new MediaMetadata.Builder()
+        .putString(MediaMetadata.METADATA_KEY_TITLE,"essencia de ri$sco")
+        .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE,"Essência de Risco")
+        .putString(MediaMetadata.METADATA_KEY_ARTIST,"Banda Teste")
+        .putLong(MediaMetadata.METADATA_KEY_DURATION,120000).build());
+    ReflectionHelpers.callInstanceMethod(s,"update");
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600));
+    Assert.assertEquals("Essência de Risco",summary.getText().toString());
+    Assert.assertEquals("Essência de Risco",title.getText().toString());
+    Assert.assertTrue(ReflectionHelpers.<String>getField(s,"mediaKey").contains("essencia de ri$sco"));
+    shim.setMetadata(new MediaMetadata.Builder()
+        .putString(MediaMetadata.METADATA_KEY_TITLE,"Céu & R$ — São João")
+        .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE," ")
+        .putString(MediaMetadata.METADATA_KEY_ARTIST,"Banda Teste")
+        .putLong(MediaMetadata.METADATA_KEY_DURATION,120000).build());
+    ReflectionHelpers.callInstanceMethod(s,"update");
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600));
+    Assert.assertEquals("Céu & R$ — São João",summary.getText().toString());
+    Assert.assertEquals("Céu & R$ — São João",title.getText().toString());
     {
         View shell=ReflectionHelpers.getField(s,"mediaShell");
         View closed=ReflectionHelpers.getField(s,"compact");
