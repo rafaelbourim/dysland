@@ -136,7 +136,7 @@ public final class IslandService extends Service {
         final long at, due;
         MediaSessionStamp(android.media.session.MediaSession.Token t,long x){token=t;at=x;due=SystemClock.elapsedRealtime()+6000;}
     }
-    private int currentWidth;
+    private int currentWidth,currentOverlayHeight;
     private boolean preparingMotion;
     private boolean expanded;
     private boolean receiveScreenEvents;
@@ -961,7 +961,7 @@ public final class IslandService extends Service {
             wm.addView(ui, layout());
             pill = ui;
             mediaKey=null;
-            currentWidth = layout().width;
+            currentWidth = layout().width;currentOverlayHeight=layout().height;
             return true;
         } catch (RuntimeException unavailable) { stopSelf(); return false; }
     }
@@ -1002,7 +1002,7 @@ public final class IslandService extends Service {
         final float carriedAlpha=details.getAlpha(),carriedY=details.getTranslationY();
         if(morph!=null){morph.removeAllListeners();morph.cancel();morph=null;}
         final LinearLayout active=pill,panel=details;
-        final int fromHeight=Math.max(dp(46),active.getHeight());
+        final int fromHeight=Math.max(dp(46),currentOverlayHeight>0?currentOverlayHeight:active.getHeight());
         final int fromWidth=currentWidth<=0?layout().width:currentWidth;
         final boolean open=expanded;
         final boolean smooth=android.animation.ValueAnimator.areAnimatorsEnabled();
@@ -1018,19 +1018,23 @@ public final class IslandService extends Service {
         final int settledHeight=bounds.height;
         final int toHeight=settledHeight>0?settledHeight:Math.max(dp(46),active.getMeasuredHeight());
         if(!smooth){
-            panel.setAlpha(1);panel.setTranslationY(0);blur(trackTitle,0);blur(trackArtist,0);artwork.setMix(toArt);resize(active,bounds,finish);return;
+            panel.setAlpha(1);panel.setTranslationY(0);blur(trackTitle,0);blur(trackArtist,0);artwork.setMix(toArt);resize(active,bounds,finish);if(notices!=null)notices.finishMorph(finish,toHeight);return;
         }
+        final boolean noticeTurns=notices!=null&&notices.beginMorph(fromWidth,fromHeight,finish,toHeight);
+        final NoticeRoute noticeTiming=notices==null?null:notices.shellRoute();
         final float fromAlpha=reversing?carriedAlpha:open?0f:1f;
         final float toAlpha=open?1f:0f;
         final float startY=reversing?carriedY:open?-dp(7):0f;
         final float endY=open?0f:dp(7);
         panel.setAlpha(fromAlpha);panel.setTranslationY(startY);
         morph=android.animation.ValueAnimator.ofFloat(0,1);
-        morph.setDuration(open?470:405);
-        morph.setInterpolator(new android.view.animation.PathInterpolator(.22f,.73f,.24f,1f));
+        morph.setDuration((open?470:405)+(noticeTurns?140:0));
+        final android.view.animation.PathInterpolator shellEase=new android.view.animation.PathInterpolator(.22f,.73f,.24f,1f);
+        morph.setInterpolator(new android.view.animation.LinearInterpolator());
         morph.addUpdateListener(a->{
             if(active!=pill)return;
-            float t=(Float)a.getAnimatedValue();
+            float clock=(Float)a.getAnimatedValue();
+            float t=shellEase.getInterpolation(noticeTiming==null?clock:noticeTiming.shell(clock));
             artwork.setMix(fromArt+(toArt-fromArt)*t);
             float visible=fromAlpha+(toAlpha-fromAlpha)*t;
             panel.setAlpha(visible);
@@ -1041,7 +1045,9 @@ public final class IslandService extends Service {
                 blur(trackArtist,(1-visible)*2.8f,(1-visible)*4.1f);
             }
             bounds.height=Math.round(fromHeight+(toHeight-fromHeight)*t);
-            resize(active,bounds,Math.round(fromWidth+(finish-fromWidth)*t));
+            int nextWidth=Math.round(fromWidth+(finish-fromWidth)*t);
+            if(notices!=null)notices.morphFrame(clock,nextWidth,bounds.height);
+            resize(active,bounds,nextWidth);
         });
         morph.addListener(new android.animation.AnimatorListenerAdapter(){
             @Override public void onAnimationEnd(android.animation.Animator a){
@@ -1053,6 +1059,7 @@ public final class IslandService extends Service {
                     compact.setAlpha(.30f);compact.animate().alpha(1).setDuration(175).start();
                 }
                 bounds.height=settledHeight;resize(active,bounds,finish);
+                if(notices!=null)notices.finishMorph(finish,toHeight);
                 update();
             }
         });
@@ -1060,7 +1067,7 @@ public final class IslandService extends Service {
     }
     private void resize(LinearLayout active,WindowManager.LayoutParams bounds,int width){
         try {
-            bounds.width=width;wm.updateViewLayout(active,bounds);currentWidth=width;
+            bounds.width=width;wm.updateViewLayout(active,bounds);currentWidth=width;currentOverlayHeight=bounds.height;
             artwork.radius=dp(23)+dp(13)*Math.max(0,Math.min(1,(width-dp(208))/(float)dp(146)));
             artwork.invalidateSelf();active.invalidateOutline();
         } catch(RuntimeException unavailable){stopSelf();}

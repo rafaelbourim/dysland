@@ -23,3 +23,4 @@ As versões anteriores foram recuperadas do desenvolvimento local. Cada etiqueta
 | 0.4.3 | Trajetória contínua entre versos |
 | 0.4.4 | Mais respiro na cápsula de notificação |
 | 0.4.5 | Título de exibição preserva a grafia do player |
+| 0.4.6 | Trajetória de notificação acompanha a expansão |

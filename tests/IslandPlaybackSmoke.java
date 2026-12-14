@@ -17,6 +17,38 @@ import java.time.Duration;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=35,manifest=Config.NONE)
 public class IslandPlaybackSmoke {
+  @Test public void noticeRoutesKeepTheirGapThroughoutExpansionContractionAndReversal(){
+    for(int[] size:new int[][]{{320,94,296,62},{452,208,386,118},{660,208,386,95},{864,208,500,126}}){
+        int sw=size[0],small=size[1],large=size[2],n=size[3];
+        int edge=sw/2+small/2;
+        boolean smallSide=edge+5+n<=sw-8;
+        int smallX=smallSide?edge+5:Math.max(8,Math.min(edge-n,sw-n-8));
+        int smallY=smallSide?10:57;
+        NoticeRoute open=new NoticeRoute(sw,8,5,6,n,10,small,46,large,176,smallX,smallY);
+        verifyRoute(open,small,46,large,176,n);
+        int[] end=open.position(1,large,176);
+        verifyRoute(new NoticeRoute(sw,8,5,6,n,10,large,176,small,46,end[0],end[1]),large,176,small,46,n);
+        for(float turn:new float[]{.1f,.24f,.4f,.8f}){
+            int w=NoticeRoute.mix(small,large,open.shell(turn)),h=NoticeRoute.mix(46,176,open.shell(turn));
+            int[] xy=open.position(turn,w,h);
+            NoticeRoute reverse=new NoticeRoute(sw,8,5,6,n,10,w,h,small,46,xy[0],xy[1]);
+            Assert.assertArrayEquals(xy,reverse.position(0,w,h));
+            verifyRoute(reverse,w,h,small,46,n);
+        }
+    }
+  }
+  private void verifyRoute(NoticeRoute route,int a,int ah,int b,int bh,int noticeW){
+    int[] last=null;
+    for(int i=0;i<=1000;i++){
+        float t=i/1000f;
+        int w=NoticeRoute.mix(a,b,route.shell(t)), h=NoticeRoute.mix(ah,bh,route.shell(t));
+        int[] xy=route.position(t,w,h);
+        Assert.assertTrue(xy[0]>=8&&xy[0]+noticeW<=route.screen-8);
+        Assert.assertTrue("overlap at "+t,xy[0]>=route.right(w)||xy[1]>=route.below(h));
+        if(last!=null)Assert.assertTrue("visible jump at "+t,Math.abs(xy[0]-last[0])+Math.abs(xy[1]-last[1])<=5);
+        last=xy;
+    }
+  }
   @Test public void usesRealSessionValuesAndSeparateNotice(){
     Context c=RuntimeEnvironment.getApplication();
     ShadowSettings.setCanDrawOverlays(true);

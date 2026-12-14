@@ -15,15 +15,16 @@ final class NotificationPeek {
     final Context app;final WindowManager manager;final Handler main=new Handler(Looper.getMainLooper());
     LinearLayout bubble;TextView name,body;ImageView icon;
     IslandNotifications.Cue cue;boolean expanded;int mainWidth,mainHeight;long seen=-1;
+    private NoticeRoute route; private boolean shellMoving, pendingReveal, keepBelow; private int[] routeXY; private LinearLayout retiring;
     final Runnable timeout=()->hide(true);
     NotificationPeek(Context c,WindowManager m){app=c;manager=m;}
     int dp(float x){return Math.round(x*app.getResources().getDisplayMetrics().density);}
     void sync(IslandNotifications.Cue fresh,int primaryWidth){sync(fresh,primaryWidth,dp(46));}
     void sync(IslandNotifications.Cue fresh,int primaryWidth,int primaryHeight){
-        mainWidth=primaryWidth;mainHeight=Math.max(primaryHeight,dp(46));
+        if(!shellMoving){mainWidth=primaryWidth;mainHeight=Math.max(primaryHeight,dp(46));}
         if(!IslandNotifications.unlocked(app)){hide(false);return;}
         if(fresh!=null&&fresh.at!=seen){
-            seen=fresh.at;cue=fresh;
+            stopRetiring();seen=fresh.at;cue=fresh;pendingReveal=false;keepBelow=shellMoving;route=null;routeXY=null;
             if(bubble==null)create();
             if(bubble==null)return;
             expanded=false;body.setVisibility(View.GONE);name.setMaxLines(1);
@@ -32,7 +33,7 @@ final class NotificationPeek {
             catch(PackageManager.NameNotFoundException ex){icon.setImageResource(android.R.drawable.ic_dialog_info);}
             name.setText(label);name.setContentDescription("Abrir notificação de "+label);place();
             boolean animated=android.animation.ValueAnimator.areAnimatorsEnabled();
-            bubble.animate().cancel();bubble.setAlpha(animated?0:1);bubble.setTranslationX(animated?-dp(18):0);bubble.setScaleX(animated?.88f:1);
+            bubble.animate().cancel();bubble.setAlpha(animated?0:1);bubble.setTranslationX(0);bubble.setScaleX(animated?.88f:1);
             bubble.setPivotX(0);if(animated)bubble.animate().alpha(1).translationX(0).scaleX(1).setDuration(245)
                 .setInterpolator(new android.view.animation.PathInterpolator(.2f,.82f,.27f,1f)).start();
             main.removeCallbacks(timeout);main.postDelayed(timeout,6300);
@@ -56,6 +57,7 @@ final class NotificationPeek {
     }
     private void reveal(){
         if(!IslandNotifications.unlocked(app)||bubble==null){hide(false);return;}
+        if(shellMoving){pendingReveal=true;return;}
         if(expanded){hide(true);return;}
         expanded=true;String[] text=IslandNotifications.expand(app,cue);
         String title=text==null?"":text[0],detail=text==null?"":text[1];
@@ -69,19 +71,44 @@ final class NotificationPeek {
         int detail=expanded?(int)Math.ceil(Layout.getDesiredWidth(body.getText(),body.getPaint())):0;
         return bubble.getPaddingLeft()+Math.max(header,detail)+bubble.getPaddingRight();
     }
-    WindowManager.LayoutParams layout(){
+    private int screenWidth(){
         int screen=app.getResources().getDisplayMetrics().widthPixels;
         try{int live=manager.getCurrentWindowMetrics().getBounds().width();if(live>0)screen=live;}
         catch(RuntimeException e){/* display metrics still bound the window */}
-        int edge=screen/2+mainWidth/2,pad=dp(8),gap=dp(5);
+        return screen;
+    }
+    boolean beginMorph(int fromW,int fromH,int toW,int toH){
+        stopRetiring();shellMoving=true;keepBelow=false;mainWidth=fromW;mainHeight=fromH;route=null;routeXY=null;
+        if(bubble==null||!(bubble.getLayoutParams() instanceof WindowManager.LayoutParams))return false;
+        WindowManager.LayoutParams old=(WindowManager.LayoutParams)bubble.getLayoutParams();
+        route=new NoticeRoute(screenWidth(),dp(8),dp(5),dp(6),old.width,expanded?dp(8):dp(10),
+                fromW,fromH,toW,toH,old.x,old.y);
+        routeXY=new int[]{old.x,old.y};
+        return route.changesDock();
+    }
+    NoticeRoute shellRoute(){return route;}
+    void morphFrame(float t,int width,int height){
+        mainWidth=width;mainHeight=height;
+        if(route!=null)routeXY=route.position(t,width,height);
+        if(bubble!=null)place();
+    }
+    void finishMorph(int width,int height){
+        mainWidth=width;mainHeight=height;
+        route=null;routeXY=null;shellMoving=false;place();
+        if(pendingReveal){pendingReveal=false;reveal();}
+    }
+    WindowManager.LayoutParams layout(){
+        int screen=screenWidth();
+        int edge=screen/2+(mainWidth+1)/2,pad=dp(8),gap=dp(5);
         int max=Math.max(1,Math.min(dp(expanded?286:176),screen-2*pad));
-        int width=Math.min(max,naturalWidth());
-        boolean side=edge+gap+width<=screen-pad;
+        int width=routeXY!=null?route.width:Math.min(max,naturalWidth());
+        boolean side=!shellMoving&&!keepBelow&&edge+gap+width<=screen-pad;
         int left=side?edge+gap:Math.max(pad,Math.min(edge-width,screen-width-pad));
         WindowManager.LayoutParams q=new WindowManager.LayoutParams(width,-2,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
           WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
         q.setFitInsetsTypes(WindowInsets.Type.statusBars()|WindowInsets.Type.displayCutout());
         q.gravity=Gravity.TOP|Gravity.LEFT;q.x=left;q.y=side?(expanded?dp(8):dp(10)):dp(6)+mainHeight+gap;
+        if(routeXY!=null){q.x=routeXY[0];q.y=routeXY[1];}
         return q;
     }
     private void place(){
@@ -95,11 +122,17 @@ final class NotificationPeek {
             manager.updateViewLayout(bubble,next);
         }catch(RuntimeException e){hide(false);}
     }
+    private void stopRetiring(){
+        LinearLayout old=retiring;if(old==null)return;retiring=null;
+        old.animate().cancel();
+        try{manager.removeViewImmediate(old);}catch(RuntimeException ignored){}
+    }
     void hide(boolean animated){
-        main.removeCallbacks(timeout);LinearLayout old=bubble;bubble=null;cue=null;expanded=false;
+        stopRetiring();
+        main.removeCallbacks(timeout);LinearLayout old=bubble;bubble=null;cue=null;expanded=false;pendingReveal=false;keepBelow=false;
         if(old==null)return;old.animate().cancel();
-        Runnable remove=()->{try{manager.removeViewImmediate(old);}catch(RuntimeException ignored){}};
-        if(animated&&android.animation.ValueAnimator.areAnimatorsEnabled())old.animate().alpha(0).translationX(dp(12)).setDuration(155).withEndAction(remove).start();
+        Runnable remove=()->{if(retiring==old)retiring=null;try{manager.removeViewImmediate(old);}catch(RuntimeException ignored){}};
+        if(animated&&!shellMoving&&android.animation.ValueAnimator.areAnimatorsEnabled()){retiring=old;old.animate().alpha(0).setDuration(100).withEndAction(remove).start();}
         else remove.run();
     }
 }
