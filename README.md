@@ -6,10 +6,6 @@ Uma ilha dinâmica para tablets Android. A ideia é deixar música e notificaç�
 
 **Versão de referência: 0.5.3. Projeto em desenvolvimento.** A tela inicial desta versão foi refeita com fundo OLED preto, controles arredondados e uma prévia interativa da Ilha. O ícone e o nome aprovados foram mantidos.
 
-<p align="center"><img src="docs/images/tela-inicial.png" width="360" alt="Tela inicial do Dysland 0.5.3: fundo preto, prévia da Ilha e controles agrupados"></p>
-
-*Captura da versão 0.5.3 renderizada em Android simulado, sem faixas nem notificações pessoais.*
-
 ## A Ilha em uso
 
 <p><img src="docs/images/ilha-recolhida.png" width="320" alt="Ilha recolhida com capa e título da faixa em reprodução"></p>
@@ -17,6 +13,12 @@ Uma ilha dinâmica para tablets Android. A ideia é deixar música e notificaç�
 <p><img src="docs/images/ilha-expandida.png" width="612" alt="Ilha expandida com capa, controles de reprodução e três linhas de letra sincronizada"></p>
 
 *Capturas da interface Android em ambiente de teste, com faixa, capa e letra fictícias.*
+
+## Tela inicial
+
+<p align="center"><img src="docs/images/tela-inicial.png" width="360" alt="Tela inicial do Dysland 0.5.3: fundo preto, prévia da Ilha e controles agrupados"></p>
+
+*Captura da versão 0.5.3 renderizada em Android simulado, sem faixas nem notificações pessoais.*
 
 ## O que já tem
 
