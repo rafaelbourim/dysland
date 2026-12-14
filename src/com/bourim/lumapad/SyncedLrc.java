@@ -14,7 +14,12 @@ final class SyncedLrc {
     private static final Pattern OFFSET = Pattern.compile("^\\[offset:\\s*([+-]?\\d{1,6})\\]$", Pattern.CASE_INSENSITIVE);
     private final long[] times;
     private final String[] values;
-    private SyncedLrc(long[] times, String[] values) { this.times = times; this.values = values; }
+    private final TreeMap<Long,String> cues=new TreeMap<>();
+    private SyncedLrc(long[] times, String[] values) {
+        this.times=times;this.values=values;
+        for(int i=0;i<times.length;i++)cues.put(times[i],values[i]);
+    }
+    String[] rolling(long ms){return LyricCarousel.at(cues,ms);}
 
     static SyncedLrc parse(String raw, long durationMs) {
         if (raw == null || raw.isEmpty() || raw.length() > MAX_LRC) return null;

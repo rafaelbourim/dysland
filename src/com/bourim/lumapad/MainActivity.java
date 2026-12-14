@@ -73,6 +73,7 @@ public class MainActivity extends Activity {
         add(action("Permitir mídia e avisos",false,this::explainAccess),11);
         add(action("Avisos de todos os apps",false,this::chooseNotice),7);
         add(action("Letras automáticas",false,this::autoLyrics),7);
+        add(action("Capas em alta resolução",false,this::highResCovers),7);
         add(action("Importar letra (.lrc)",false,()->startActivity(new Intent(this,LyricsActivity.class))),7);
         add(action("Monitor do PC",false,()->startActivity(new Intent(this,RemoteActivity.class))),7);
         setContentView(scroll);
@@ -102,6 +103,12 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Mídia e avisos opcionais")
                 .setMessage("O Android oferece acesso às sessões de música por meio do acesso às notificações. A Ilha usa a faixa e os controles do player. Quando os avisos estiverem ativos, a cápsula mostra de qual app veio a notificação, sem ler ou guardar a mensagem. A prévia funciona sem esse acesso.")
                 .setNegativeButton("Cancelar",null).setPositiveButton("Abrir ajustes",(a,b)->IslandService.openMediaSettings(this)).show();
+    }
+    void highResCovers(){
+        final boolean on=CoverLoader.internetAllowed(this);
+        new AlertDialog.Builder(this).setTitle("Capas em alta resolução")
+          .setMessage("A ilha usa as capas que o player entrega. Se você ativar esta opção, ela também poderá baixar imagens públicas diretamente do servidor de capas do Spotify, quando o player fornecer o endereço. Nenhuma conta ou token é enviado.")
+          .setNegativeButton("Cancelar",null).setPositiveButton(on?"Desativar":"Ativar",(d,b)->CoverLoader.allowInternet(this,!on)).show();
     }
     void autoLyrics(){
         final boolean on=AutoLyrics.isEnabled(this);

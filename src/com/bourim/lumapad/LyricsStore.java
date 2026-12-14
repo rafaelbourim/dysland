@@ -25,14 +25,16 @@ final class LyricsStore {
     }
     return out;
   }
-  static synchronized String[] window(Context c,String name,long pos){
+  static synchronized TreeMap<Long,String> source(Context c,String name){
     if(name==null||name.trim().isEmpty())return null;
     android.content.SharedPreferences p=c.getSharedPreferences("lyrics",0);
     String wanted=p.getString("track","");int next=p.getInt("revision",0);
     if(!normalize(name).equals(wanted)||wanted.isEmpty())return null;
     if(next!=revision||!wanted.equals(track)){raw=p.getString("data","");lines=parse(raw);revision=next;track=wanted;}
-    if(lines.isEmpty())return null;
-    return around(lines,pos);
+    return lines.isEmpty()?null:lines;
+  }
+  static String[] window(Context c,String name,long pos){
+    TreeMap<Long,String> found=source(c,name);return found==null?null:around(found,pos);
   }
   static String[] around(TreeMap<Long,String> entries,long pos){
     Map.Entry<Long,String> line=entries.floorEntry(Math.max(0,pos));

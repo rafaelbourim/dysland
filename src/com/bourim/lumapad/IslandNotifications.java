@@ -10,14 +10,17 @@ import android.service.notification.StatusBarNotification;
 
 /**
  * The Android system grants this role explicitly for MediaSessionManager and optional
- * notification pings. No notification body, title, sender, or actionable intent is read.
+ * notification pings. A title/body is read in memory only on the user's tap while unlocked.
  */
 public final class IslandNotifications extends NotificationListenerService {
     private static final String PREFS = "island_opt_in";
     private static final String KEY = "ping_package_v2";
     static final String ALL = "*";
-    private static volatile String lastPackage;
-    private static volatile long lastAt;
+    static final class Cue {
+        final String pkg;final long at;private final Notification notification;
+        Cue(String p,long t,Notification n){pkg=p;at=t;notification=n;}
+    }
+    private static volatile Cue latest;
 
     /** Empty disables notices. ALL receives generic notices across apps when Android permission is granted. */
     public static void setPreviewPackage(Context context, String packageName) {
@@ -30,13 +33,33 @@ public final class IslandNotifications extends NotificationListenerService {
         return context.getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY, ALL);
     }
 
-    public static String recentPreviewPackage(Context context) {
-        String p = lastPackage;
+    static Cue recent(Context context) {
+        Cue cue=latest;
         String mode=getPreviewPackage(context);
-        return p!=null && (ALL.equals(mode)||p.equals(mode)) && SystemClock.elapsedRealtime()-lastAt<=7000 ? p:null;
+        return cue!=null&&(ALL.equals(mode)||cue.pkg.equals(mode))&&SystemClock.elapsedRealtime()-cue.at<=6500?cue:null;
     }
-
-    public static void clear() { lastPackage = null; lastAt = 0L; }
+    static boolean unlocked(Context c){
+        KeyguardManager lock=c.getSystemService(KeyguardManager.class);
+        PowerManager power=c.getSystemService(PowerManager.class);
+        return lock!=null&&!lock.isKeyguardLocked()&&power!=null&&power.isInteractive();
+    }
+    static String[] expand(Context c,Cue cue){
+        if(cue==null||recent(c)!=cue||!unlocked(c))return null;
+        Notification n=cue.notification;
+        if(n==null||n.extras==null||n.visibility==Notification.VISIBILITY_SECRET)return null;
+        String title=safe(n.extras.getCharSequence(Notification.EXTRA_TITLE),110);
+        CharSequence big=n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
+        String body=safe(big!=null?big:n.extras.getCharSequence(Notification.EXTRA_TEXT),520);
+        String low=(title+" "+body).toLowerCase(java.util.Locale.ROOT);
+        if(low.matches("(?s).*(código de verificação|codigo de verificacao|verification code|one.?time code|one.?time password|código de segurança|authentication code|senha temporária).*"))return null;
+        return new String[]{title,body};
+    }
+    private static String safe(CharSequence text,int cap){
+        if(text==null)return "";
+        String s=text.toString().replaceAll("[\\p{Cntrl}&&[^\\n\\t]]","").replaceAll("[\\u202A-\\u202E\\u2066-\\u2069]","").trim();
+        return s.length()>cap?s.substring(0,cap)+"…":s;
+    }
+    public static void clear() { latest=null; }
 
     @Override public void onListenerDisconnected() { clear(); }
 
@@ -56,7 +79,6 @@ public final class IslandNotifications extends NotificationListenerService {
                 || Notification.CATEGORY_SERVICE.equals(n.category)
                 || Notification.CATEGORY_ERROR.equals(n.category)
                 || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
-        lastAt = SystemClock.elapsedRealtime();
-        lastPackage = incoming;
+        latest=new Cue(incoming,SystemClock.elapsedRealtime(),n);
     }
 }

@@ -33,7 +33,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.ImageButton;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -49,25 +51,69 @@ public final class IslandService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WindowManager wm;
     private LinearLayout pill;
-    private TextView summary, playbackButton, pcButton, lyrics;
+    private TextView summary, lyrics;
+    private ImageButton playbackButton, shuffleButton, saveButton;
+    private ImageButton pcButton, spotifyButton;
     private MediaController controller;
     private android.animation.ValueAnimator morph;
     private LinearLayout details, player;
-    private TextView previousButton, nextButton;
+    private ImageButton previousButton, nextButton;
     private SeekBar progress;
     private ImageView tinyArt;
     private ArtPanel artwork;
     private WaveTrack wave;
-    private TextView trackTitle, trackArtist, playedAt, lengthLabel, lyricPrevious, lyricNext, noticeBubble;
+    private TextView trackTitle, trackArtist, playedAt, lengthLabel, lyricPrevious, lyricNext;
+    private NotificationPeek notices;
     private View idleHandle;
-    private String shownNotice;
     private boolean wide;
     private LinearLayout compact, nowPlaying, timeRow;
+    private FrameLayout wordLane;
+    private TextView lyricOutgoing;
+    private int activeLyricSlot=-1;
+    private int lyricRowHeight;
+    private long lyricShowAfter;
+    private boolean lyricShown;
+    private android.animation.ValueAnimator lyricPresence;
+    private PlaybackState lyricAnchor;
+    private java.util.function.LongFunction<String[]> lyricTimeline;
+    private String lyricTrack="";
+    private final Runnable lyricPulse=new Runnable(){
+        @Override public void run(){
+            if(!expanded||monitorMode||lyricAnchor==null||lyricTimeline==null)return;
+            long now=SystemClock.elapsedRealtime();
+            if(now<lyricShowAfter){handler.postDelayed(this,Math.min(40,lyricShowAfter-now));return;}
+            long pos=position(lyricAnchor,lyricAnchor.getState()==PlaybackState.STATE_PLAYING);
+            if(pending!=null&&now<pending.due-5150)pos=pending.at;
+            setLyrics(pos<0?null:lyricTimeline.apply(pos),pos);
+            if(lyricAnchor.getState()==PlaybackState.STATE_PLAYING)handler.postDelayed(this,40);
+        }
+    };
     private MediaSessionStamp pending;
     private boolean scrubbing;
     private long trackDuration;
     private MediaController seekController;
-    private String mediaKey;
+    private String mediaKey, coverKey;
+    private MediaController visualController, observedController;
+    private final MediaController.Callback immediateMedia=new MediaController.Callback(){
+        @Override public void onMetadataChanged(MediaMetadata meta){if(running)update();}
+        @Override public void onPlaybackStateChanged(PlaybackState change){if(running)update();}
+        @Override public void onSessionDestroyed(){bindController(null);if(running)update();}
+    };
+    private void bindController(MediaController target){
+        if(observedController==target||observedController!=null&&target!=null&&observedController.getSessionToken().equals(target.getSessionToken()))return;
+        if(observedController!=null){try{observedController.unregisterCallback(immediateMedia);}catch(RuntimeException ignored){}}
+        observedController=target;
+        if(target!=null){try{target.registerCallback(immediateMedia,handler);}catch(RuntimeException ignored){observedController=null;}}
+    }
+    private long lastSessionAt, missingCoverAt;
+    private android.graphics.Bitmap recentCover;
+    private CoverLoader coverLoader;
+    private boolean closingPanel, monitorMode, editingMonitor;
+    private IslandMonitorPanel monitorPanel;
+    private FrameLayout mediaShell;
+    private android.animation.ValueAnimator lyricMotion;
+    private String lyricKey="";
+    private long lastLyricPosition=-1;
     private static final class MediaSessionStamp {
         final android.media.session.MediaSession.Token token;
         final long at, due;
@@ -81,7 +127,7 @@ public final class IslandService extends Service {
         @Override public void onReceive(Context context, Intent event) {
             if (Intent.ACTION_SCREEN_OFF.equals(event.getAction())) {
                 IslandNotifications.clear();AutoLyrics.cancelPending();
-                controller = null;
+                controller = null;visualController=null;bindController(null);
                 expanded = false;
                 removePill();
             } else if (running) update();
@@ -91,7 +137,7 @@ public final class IslandService extends Service {
         @Override public void run() {
             if (!Settings.canDrawOverlays(IslandService.this)) { stopSelf(); return; }
             update();
-            handler.postDelayed(this, pill == null ? 1500 : 500);
+            handler.postDelayed(this, pill == null ? 1500 : expanded ? 250 : 500);
         }
     };
 
@@ -148,6 +194,12 @@ public final class IslandService extends Service {
                             "Desativar", stop).build()).build();
             startForeground(NOTICE, notification);
             wm = getSystemService(WindowManager.class);
+            notices=new NotificationPeek(this,wm);
+            coverLoader=new CoverLoader(this,(key,picture)->{
+                if(running&&pill!=null&&key.equals(mediaKey)&&(!key.equals(coverKey)||pixelArea(picture)>pixelArea(recentCover))){
+                    coverKey=key;setCover(picture);tinyArt.setVisibility(controller!=null?View.VISIBLE:View.GONE);
+                }
+            });
             running = true;
             IntentFilter screen = new IntentFilter(Intent.ACTION_SCREEN_OFF);
             screen.addAction(Intent.ACTION_USER_PRESENT);
@@ -166,11 +218,18 @@ public final class IslandService extends Service {
             removePill();
             IslandNotifications.clear();AutoLyrics.cancelPending();
             expanded = false;
-            controller = null;
+            controller = null;visualController=null;bindController(null);
             return;
         }
         if (pill == null && !makePill()) return;
-        controller = findSession();
+        MediaController newSession=findSession();
+        if(newSession!=null){visualController=newSession;lastSessionAt=SystemClock.elapsedRealtime();}
+        else if(SystemClock.elapsedRealtime()-lastSessionAt>1000 || !mediaGranted())visualController=null;
+        controller=visualController;
+        bindController(newSession);
+        boolean panelOpen=expanded||closingPanel;
+        if(monitorPanel!=null){monitorPanel.setVisibility(panelOpen&&monitorMode?View.VISIBLE:View.GONE);
+            mediaShell.setVisibility(monitorMode?View.GONE:View.VISIBLE);}
         if(!expanded&&!preparingMotion&&(morph==null||!morph.isRunning())){
             WindowManager.LayoutParams compactBounds=layout();
             if(compactBounds.width!=currentWidth)resize(pill,compactBounds,compactBounds.width);
@@ -184,63 +243,54 @@ public final class IslandService extends Service {
             if(TextUtils.isEmpty(realTrack))realTrack=metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
         }
         String track = TextUtils.isEmpty(realTrack) ? "Mídia" : realTrack;
-        String recent = IslandNotifications.recentPreviewPackage(this);
-        String appLabel = null;
-        if (recent != null) {
-            try {
-                appLabel = getPackageManager().getApplicationLabel(
-                        getPackageManager().getApplicationInfo(recent, 0)).toString();
-                if (appLabel.length() > 40) appLabel = appLabel.substring(0, 40);
-            } catch (android.content.pm.PackageManager.NameNotFoundException hidden) {
-                appLabel = "App escolhido";
-            }
-        }
+        if(notices!=null)notices.sync(IslandNotifications.recent(this),currentWidth);
         String label=controller!=null?track:"";
-        if(expanded&&controller==null)label="Sem reprodução";
-        idleHandle.setVisibility(!expanded&&controller==null?View.VISIBLE:View.GONE);
-        summary.setVisibility(!expanded&&controller==null?View.GONE:View.VISIBLE);
-        pcButton.setVisibility(expanded?View.VISIBLE:View.GONE);
-        compact.setVisibility(expanded&&controller!=null?View.GONE:View.VISIBLE);
+        if(panelOpen&&controller==null)label="Sem reprodução";
+        idleHandle.setVisibility(!panelOpen&&controller==null?View.VISIBLE:View.GONE);
+        summary.setVisibility(!panelOpen&&controller==null?View.GONE:View.VISIBLE);
+        pcButton.setVisibility(panelOpen?View.VISIBLE:View.GONE);
+        spotifyButton.setVisibility(panelOpen&&!monitorMode&&controller!=null&&SpotifyLink.PACKAGE.equals(controller.getPackageName())?View.VISIBLE:View.GONE);
+        compact.setVisibility(panelOpen?View.GONE:View.VISIBLE);
         if(!TextUtils.equals(summary.getText(),label))summary.setText(label);
-        updateBubble(appLabel);
         boolean hasMedia=controller!=null;
-        nowPlaying.setVisibility(expanded?View.VISIBLE:View.GONE);
+        nowPlaying.setVisibility(panelOpen?View.VISIBLE:View.GONE);
         trackTitle.setVisibility(hasMedia?View.VISIBLE:View.GONE);trackArtist.setVisibility(hasMedia?View.VISIBLE:View.GONE);
-        trackTitle.setText(track);
         String artist=metadata==null?null:metadata.getString(MediaMetadata.METADATA_KEY_ARTIST);
         if(TextUtils.isEmpty(artist)&&metadata!=null)artist=metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
-        trackArtist.setText(TextUtils.isEmpty(artist)?"":artist);
+        smoothLabel(trackTitle,track);
+        smoothLabel(trackArtist,TextUtils.isEmpty(artist)?"":artist);
         String key=controller==null?"":controller.getSessionToken().hashCode()+"/"+track+"/"+artist;
-        if(!key.equals(mediaKey)){
-            mediaKey=key;
-            android.graphics.Bitmap art=metadata==null?null:metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-            if(art==null&&metadata!=null)art=metadata.getBitmap(MediaMetadata.METADATA_KEY_ART);
-            if(art==null&&metadata!=null)art=metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-            if(art==null){tinyArt.setImageDrawable(null);}
-            else {tinyArt.setImageBitmap(art);}
-            artwork.setArt(art);
-            int accent=art==null?0xffb4d2ff:artwork.accent();
-            wave.tint=accent;wave.invalidateSelf();
-            progress.setThumbTintList(android.content.res.ColorStateList.valueOf(accent));
+        if(!key.equals(mediaKey)){mediaKey=key;missingCoverAt=SystemClock.elapsedRealtime();}
+        android.graphics.Bitmap art=bestCover(metadata);
+        if(art!=null&&(!key.equals(coverKey)||pixelArea(art)>pixelArea(recentCover)*1.32)){
+            coverKey=key;
+            setCover(art);
+        }else if(art==null&&!key.equals(coverKey)&&SystemClock.elapsedRealtime()-missingCoverAt>1300&&recentCover!=null){
+            coverKey=null;setCover(null);
         }
-        tinyArt.setVisibility(controller!=null&&tinyArt.getDrawable()!=null?View.VISIBLE:View.GONE);
-        if(!preparingMotion&&(morph==null||!morph.isRunning()))artwork.setMix(expanded&&controller!=null?1f:0f);
+        if(coverLoader!=null&&metadata!=null&&(!key.equals(coverKey)||recentCover==null||pixelArea(recentCover)<720L*720L))coverLoader.request(key,metadata,key.equals(coverKey)&&recentCover!=null);
+        tinyArt.setVisibility(controller!=null&&recentCover!=null?View.VISIBLE:View.GONE);
+        if(!preparingMotion&&(morph==null||!morph.isRunning()))artwork.setMix(panelOpen&&controller!=null&&!monitorMode?1f:0f);
         long actions = state == null ? 0 : state.getActions();
         boolean canToggle = (actions & PlaybackState.ACTION_PLAY_PAUSE) != 0
                 || (actions & (playing ? PlaybackState.ACTION_PAUSE : PlaybackState.ACTION_PLAY)) != 0;
-        playbackButton.setVisibility(expanded && canToggle ? View.VISIBLE : View.GONE);
-        previousButton.setVisibility(expanded && (actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0 ? View.VISIBLE : View.GONE);
-        nextButton.setVisibility(expanded && (actions & PlaybackState.ACTION_SKIP_TO_NEXT) != 0 ? View.VISIBLE : View.GONE);
-        player.setVisibility(expanded && (canToggle || previousButton.getVisibility()==View.VISIBLE || nextButton.getVisibility()==View.VISIBLE) ? View.VISIBLE : View.GONE);
-        playbackButton.setText(playing?"Ⅱ":"▶");
+        playbackButton.setVisibility(panelOpen && canToggle ? View.VISIBLE : View.GONE);
+        previousButton.setVisibility(panelOpen && (actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0 ? View.VISIBLE : View.GONE);
+        nextButton.setVisibility(panelOpen && (actions & PlaybackState.ACTION_SKIP_TO_NEXT) != 0 ? View.VISIBLE : View.GONE);
+        player.setVisibility(panelOpen && (canToggle || previousButton.getVisibility()==View.VISIBLE || nextButton.getVisibility()==View.VISIBLE) ? View.VISIBLE : View.GONE);
+        playbackButton.setImageResource(iconId(playing?"media_pause":"media_play"));
         playbackButton.setContentDescription(playing?"Pausar":"Reproduzir");
+        boolean shuffle=customAction(state,true)!=null,save=customAction(state,false)!=null;
+        shuffleButton.setVisibility(panelOpen&&shuffle?View.VISIBLE:View.GONE);
+        saveButton.setVisibility(panelOpen&&save?View.VISIBLE:View.GONE);
+        if(panelOpen&&(shuffle||save))player.setVisibility(View.VISIBLE);
         trackDuration=metadata==null?0:metadata.getLong(MediaMetadata.METADATA_KEY_DURATION);
         long played=state==null?0:position(state,playing);
         if(pending!=null){
             if(controller==null||!pending.token.equals(controller.getSessionToken())||SystemClock.elapsedRealtime()>pending.due || Math.abs(played-pending.at)<1800){pending=null;}
             else played=pending.at;
         }
-        boolean seekVisible=expanded&&state!=null&&trackDuration>0&&state.getPosition()>=0;
+        boolean seekVisible=panelOpen&&state!=null&&trackDuration>0&&state.getPosition()>=0;
         progress.setVisibility(seekVisible?View.VISIBLE:View.GONE);
         timeRow.setVisibility(seekVisible?View.VISIBLE:View.GONE);
         progress.setEnabled(seekVisible&&(actions&PlaybackState.ACTION_SEEK_TO)!=0);
@@ -249,33 +299,217 @@ public final class IslandService extends Service {
             progress.setProgress((int)Math.min(1000,played*1000d/trackDuration));
             playedAt.setText(time(played));lengthLabel.setText(time(trackDuration));
         }
-        boolean lyricMode=expanded&&state!=null&&!TextUtils.isEmpty(realTrack);
-        String[] rows=lyricMode ? LyricsStore.window(this,realTrack,played):null;
-        if(lyricMode&&rows==null&&metadata!=null)rows=AutoLyrics.window(this,realTrack,artist,metadata.getString(MediaMetadata.METADATA_KEY_ALBUM),trackDuration,played);
-        if(!lyricMode)AutoLyrics.cancelPending();
-        boolean showLyric=rows!=null&&(!TextUtils.isEmpty(rows[0])||!TextUtils.isEmpty(rows[1])||!TextUtils.isEmpty(rows[2]));
-        lyrics.setVisibility(showLyric ? View.VISIBLE : View.GONE);
-        lyricPrevious.setVisibility(rows!=null&&!TextUtils.isEmpty(rows[0])?View.VISIBLE:View.GONE);
-        lyricNext.setVisibility(rows!=null&&!TextUtils.isEmpty(rows[2])?View.VISIBLE:View.GONE);
-        if(showLyric){
-            lyricPrevious.setText(rows[0]);lyricNext.setText(rows[2]);
-            String shown=rows[1];
-            if(!TextUtils.equals(lyrics.getText(),shown)){
-                lyrics.setText(shown);lyrics.animate().cancel();
-                if(android.animation.ValueAnimator.areAnimatorsEnabled()){
-                    lyrics.setAlpha(.42f);lyrics.setTranslationY(dp(5));
-                    lyrics.animate().alpha(1f).translationY(0).setDuration(210)
-                      .setInterpolator(new android.view.animation.PathInterpolator(.26f,.76f,.3f,1f)).start();
-                }else {lyrics.setAlpha(1f);lyrics.setTranslationY(0);}
-            }
+        handler.removeCallbacks(lyricPulse);
+        boolean lyricMode=expanded&&!monitorMode&&state!=null&&state.getPosition()>=0&&!TextUtils.isEmpty(realTrack);
+        if(!key.equals(lyricTrack)){
+            lyricTrack=key;
+            lyricShowAfter=lyricShown&&android.animation.ValueAnimator.areAnimatorsEnabled()?SystemClock.elapsedRealtime()+170:0;
+            setLyrics(null,-1);
+        }
+        if(!lyricMode){
+            lyricAnchor=null;lyricTimeline=null;
+            AutoLyrics.cancelPending();
+            if(!closingPanel)setLyrics(null,-1);
+        }else{
+            java.util.TreeMap<Long,String> local=LyricsStore.source(this,realTrack);
+            SyncedLrc online=local==null&&metadata!=null?AutoLyrics.source(this,realTrack,artist,
+                    metadata.getString(MediaMetadata.METADATA_KEY_ALBUM),trackDuration):null;
+            lyricAnchor=state;
+            lyricTimeline=local!=null?t->LyricCarousel.at(local,t):online!=null?online::rolling:null;
+            if(lyricTimeline!=null)lyricPulse.run();else setLyrics(null,-1);
         }
     }
 
-    private long position(PlaybackState state, boolean playing) {
-        long pos = state.getPosition(), updateAt = state.getLastPositionUpdateTime();
-        if(pos>=0 && playing && updateAt>0)pos+=(long)(Math.max(0L,SystemClock.elapsedRealtime()-updateAt)*state.getPlaybackSpeed());
-        return pos;
+    private boolean mediaGranted(){
+        NotificationManager n=getSystemService(NotificationManager.class);
+        return n!=null&&n.isNotificationListenerAccessGranted(new ComponentName(this,IslandNotifications.class));
     }
+    private static long pixelArea(android.graphics.Bitmap b){return b==null||b.isRecycled()?0:(long)b.getWidth()*b.getHeight();}
+    private android.graphics.Bitmap bestCover(MediaMetadata m){
+        if(m==null)return null;android.graphics.Bitmap best=null;
+        for(String k:new String[]{MediaMetadata.METADATA_KEY_ART,MediaMetadata.METADATA_KEY_ALBUM_ART,MediaMetadata.METADATA_KEY_DISPLAY_ICON}){
+            android.graphics.Bitmap b=m.getBitmap(k);if(pixelArea(b)>pixelArea(best))best=b;
+        }
+        return best;
+    }
+    private void setCover(android.graphics.Bitmap next){
+        android.graphics.Bitmap old=recentCover;recentCover=next;artwork.setArt(next);
+        int accent=next==null?0xffb4d2ff:artwork.accent();
+        wave.tint=accent;wave.invalidateSelf();
+        progress.setThumbTintList(android.content.res.ColorStateList.valueOf(accent));
+        if(next==null){tinyArt.setImageDrawable(null);return;}
+        if(old==null||!android.animation.ValueAnimator.areAnimatorsEnabled()){tinyArt.setImageBitmap(next);return;}
+        android.graphics.drawable.TransitionDrawable blend=new android.graphics.drawable.TransitionDrawable(new android.graphics.drawable.Drawable[]{
+            new android.graphics.drawable.BitmapDrawable(getResources(),old),new android.graphics.drawable.BitmapDrawable(getResources(),next)});
+        blend.setCrossFadeEnabled(false);tinyArt.setImageDrawable(blend);blend.startTransition(145);
+    }
+    private void smoothLabel(TextView label,String next){
+        if(next.equals(label.getTag()))return;
+        label.setTag(next);label.animate().cancel();
+        if(label.getText().length()==0||!expanded||!android.animation.ValueAnimator.areAnimatorsEnabled()){
+            label.setAlpha(1);label.setTranslationY(0);label.setText(next);return;
+        }
+        label.animate().alpha(.2f).translationY(-dp(3)).setDuration(95).withEndAction(()->{
+            if(!next.equals(label.getTag()))return;
+            label.setText(next);label.setTranslationY(dp(3));
+            label.animate().alpha(1).translationY(0).setDuration(165).start();
+        }).start();
+    }
+    private void blur(View v,float strength){
+        if(android.os.Build.VERSION.SDK_INT>=31)v.setRenderEffect(strength>.1f?
+            android.graphics.RenderEffect.createBlurEffect(dp(1)*strength,dp(1)*strength,android.graphics.Shader.TileMode.CLAMP):null);
+    }
+    private void setLyrics(String[] rows,long pos){
+        boolean show=rows!=null&&(!TextUtils.isEmpty(rows[0])||!TextUtils.isEmpty(rows[1])||!TextUtils.isEmpty(rows[2]));
+        if(!show){
+            if(lyricMotion!=null)lyricMotion.cancel();
+            lyricKey="";lastLyricPosition=-1;activeLyricSlot=-1;
+            if(lyricShown)transitionLyricPresence(false);
+            return;
+        }
+        if(!lyricShown)transitionLyricPresence(true);
+        String key=String.join("\n",rows);
+        if(key.equals(lyricKey))return;
+        TextView[] slots={lyricPrevious,lyrics,lyricNext};
+        int oldSlot=activeLyricSlot;
+        String before=oldSlot<0?"":slots[oldSlot].getText().toString();
+        int target=rows.length>3?Integer.parseInt(rows[3]):1;
+        boolean animate=!lyricKey.isEmpty() && (oldSlot!=target || target>=0&&!before.equals(rows[target]))
+                &&android.animation.ValueAnimator.areAnimatorsEnabled();
+        float dir=lastLyricPosition>pos?-1f:1f;
+        lastLyricPosition=pos;lyricKey=key;activeLyricSlot=target;
+        if(lyricMotion!=null){lyricMotion.removeAllListeners();lyricMotion.cancel();}
+        resetLyricMotion();
+        for(int i=0;i<3;i++){
+            slots[i].setText(rows[i]);
+            styleLyric(slots[i],i==target);
+        }
+        if(!animate)return;
+        lyricOutgoing.setText(before);
+        lyricOutgoing.setVisibility(TextUtils.isEmpty(before)?View.INVISIBLE:View.VISIBLE);
+        lyricMotion=android.animation.ValueAnimator.ofFloat(0f,1f);
+        lyricMotion.setDuration(325);
+        lyricMotion.setInterpolator(new android.view.animation.PathInterpolator(.19f,.77f,.26f,1f));
+        lyricMotion.addUpdateListener(a->{
+            float u=(Float)a.getAnimatedValue(), delta=(1-u)*lyricRowHeight*.83f*dir;
+            for(int i=0;i<3;i++){
+                TextView line=slots[i];boolean primary=i==target;
+                line.setTranslationY(primary?delta:.5f*delta);line.setAlpha((primary?.32f:.52f)+(primary?.68f:.48f)*u);
+                if(primary){
+                    line.setScaleX(.92f+.08f*u);line.setScaleY(.92f+.08f*u);
+                    blur(line,(1-u)*3.2f);
+                }
+            }
+            lyricOutgoing.setTranslationY((oldSlot-1)*lyricRowHeight-u*lyricRowHeight*.83f*dir);
+            lyricOutgoing.setAlpha((1-u)*(1-u));
+            lyricOutgoing.setScaleX(1-.10f*u);lyricOutgoing.setScaleY(1-.10f*u);
+            blur(lyricOutgoing,3.2f*u);
+        });
+        lyricMotion.addListener(new android.animation.AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(android.animation.Animator a){resetLyricMotion();}
+        });
+        lyricMotion.start();
+    }
+    private void transitionLyricPresence(boolean visible){
+        if(lyricPresence!=null){lyricPresence.removeAllListeners();lyricPresence.cancel();lyricPresence=null;}
+        lyricShown=visible;
+        if(!android.animation.ValueAnimator.areAnimatorsEnabled()){
+            wordLane.setAlpha(visible?1f:0f);wordLane.setTranslationY(0);blur(wordLane,0);
+            wordLane.setVisibility(visible?View.VISIBLE:View.INVISIBLE);
+            return;
+        }
+        wordLane.setVisibility(View.VISIBLE);
+        float from=wordLane.getAlpha(),to=visible?1f:0f;
+        lyricPresence=android.animation.ValueAnimator.ofFloat(0f,1f);
+        lyricPresence.setDuration(visible?260:165);
+        lyricPresence.setInterpolator(new android.view.animation.PathInterpolator(.21f,.73f,.28f,1f));
+        lyricPresence.addUpdateListener(a->{
+            float u=(Float)a.getAnimatedValue(),alpha=from+(to-from)*u;
+            wordLane.setAlpha(alpha);wordLane.setTranslationY((1-alpha)*dp(6)*(visible?1:-1));
+            blur(wordLane,(1-alpha)*3.4f);
+        });
+        lyricPresence.addListener(new android.animation.AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(android.animation.Animator a){
+                wordLane.setTranslationY(0);blur(wordLane,0);
+                if(!visible)wordLane.setVisibility(View.INVISIBLE);
+            }
+        });
+        lyricPresence.start();
+    }
+    private void resetLyricMotion(){
+        for(TextView v:new TextView[]{lyrics,lyricOutgoing,lyricPrevious,lyricNext}){
+            v.setTranslationY(0);v.setAlpha(1);v.setScaleX(1);v.setScaleY(1);blur(v,0);
+        }
+        lyricOutgoing.setVisibility(View.INVISIBLE);
+    }
+    private void styleLyric(TextView line,boolean active){
+        line.setTextSize(active?(wide?22:19):14);
+        line.setTypeface(Typeface.DEFAULT,active?Typeface.BOLD:Typeface.NORMAL);
+        line.setTextColor(active?Color.WHITE:0xffc3c1c7);
+        line.setShadowLayer(dp(active?4:2),0,dp(1),0xb0000000);
+    }
+    private long position(PlaybackState state,boolean playing){
+        return MediaLyricClock.at(state.getPosition(),state.getLastPositionUpdateTime(),SystemClock.elapsedRealtime(),
+                state.getPlaybackSpeed(),playing,trackDuration);
+    }
+    private int iconId(String key){return getResources().getIdentifier(key,"drawable",getPackageName());}
+    private ImageButton mediaIcon(String path,String description){
+        ImageButton b=new ImageButton(this);b.setImageResource(iconId(path));b.setContentDescription(description);
+        b.setBackgroundColor(Color.TRANSPARENT);b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        b.setPadding(dp(6),dp(9),dp(6),dp(9));b.setFocusable(true);return b;
+    }
+    private PlaybackState.CustomAction customAction(PlaybackState state,boolean shuffle){
+        if(state==null||state.getCustomActions()==null)return null;
+        for(PlaybackState.CustomAction a:state.getCustomActions()){
+            if(a==null||a.getName()==null)continue;
+            String n=java.text.Normalizer.normalize(a.getName().toString().trim().toLowerCase(Locale.ROOT),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","");
+            if(shuffle && (n.equals("shuffle")||n.equals("toggle shuffle")||n.equals("modo aleatorio")||n.equals("reproducao aleatoria")))return a;
+            if(!shuffle && (n.equals("save track")||n.equals("add to library")||n.equals("adicionar a biblioteca")||n.equals("salvar faixa")||n.equals("curtir faixa")))return a;
+        }
+        return null;
+    }
+    private void sendCustom(boolean shuffle){
+        MediaController active=findSession();if(active==null||controller==null||!active.getSessionToken().equals(controller.getSessionToken()))return;
+        PlaybackState.CustomAction act=customAction(active.getPlaybackState(),shuffle);
+        if(act==null)return;
+        try{active.getTransportControls().sendCustomAction(act,null);}catch(RuntimeException ignored){}
+    }
+    private void openCurrentSpotify(){
+        MediaController active=findSession();
+        if(active==null||controller==null||!SpotifyLink.PACKAGE.equals(active.getPackageName())
+                ||!active.getSessionToken().equals(controller.getSessionToken())){update();return;}
+        try{
+            PendingIntent session=active.getSessionActivity();
+            if(session!=null&&session.isActivity()&&SpotifyLink.PACKAGE.equals(session.getCreatorPackage())){
+                if(android.os.Build.VERSION.SDK_INT>=34){
+                    android.app.ActivityOptions opts=android.app.ActivityOptions.makeBasic();
+                    opts.setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+                    session.send(this,0,null,null,null,null,opts.toBundle());
+                }else session.send();
+                if(expanded)toggleExpanded();
+                return;
+            }
+        }catch(PendingIntent.CanceledException|RuntimeException unavailable){/* try a safe direct destination */}
+        try{
+            MediaMetadata m=active.getMetadata();
+            String uri=null;
+            if(m!=null)for(String k:new String[]{MediaMetadata.METADATA_KEY_MEDIA_URI,MediaMetadata.METADATA_KEY_MEDIA_ID}){
+                uri=SpotifyLink.uri(m.getString(k));if(uri!=null)break;
+            }
+            if(uri!=null){
+                Intent link=new Intent(Intent.ACTION_VIEW,Uri.parse(uri)).setPackage(SpotifyLink.PACKAGE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try{startActivity(link);if(expanded)toggleExpanded();return;}catch(android.content.ActivityNotFoundException ignored){}
+            }
+            Intent app=getPackageManager().getLaunchIntentForPackage(SpotifyLink.PACKAGE);
+            if(app!=null){
+                startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                if(expanded)toggleExpanded();
+                return;
+            }
+        }catch(RuntimeException unavailable){/* no external fallback */}
+        Toast.makeText(this,"Não consegui abrir o Spotify.",Toast.LENGTH_SHORT).show();
+    }
+
     private void skip(boolean next) {
         MediaController active=findSession();
         if(active==null || controller==null || !active.getSessionToken().equals(controller.getSessionToken()))return;
@@ -284,29 +518,6 @@ public final class IslandService extends Service {
             if(st==null || (st.getActions() & (next?PlaybackState.ACTION_SKIP_TO_NEXT:PlaybackState.ACTION_SKIP_TO_PREVIOUS))==0)return;
             if(next)active.getTransportControls().skipToNext();else active.getTransportControls().skipToPrevious();
         } catch(RuntimeException ignored) {}
-    }
-
-    private void updateBubble(String app){
-        if(TextUtils.equals(shownNotice,app)||noticeBubble==null)return;
-        shownNotice=app;
-        TextView bubble=noticeBubble;
-        bubble.animate().cancel();
-        if(app==null){
-            if(bubble.getVisibility()!=View.VISIBLE)return;
-            if(android.animation.ValueAnimator.areAnimatorsEnabled()){
-                bubble.animate().alpha(0f).translationY(-dp(6)).setDuration(150).withEndAction(()->{
-                    if(shownNotice==null && noticeBubble==bubble){bubble.setVisibility(View.GONE);bubble.setAlpha(1f);bubble.setTranslationY(0);}
-                }).start();
-            }else bubble.setVisibility(View.GONE);
-            return;
-        }
-        bubble.setText("●   "+app+"  ·  Nova notificação");
-        bubble.setVisibility(View.VISIBLE);
-        if(android.animation.ValueAnimator.areAnimatorsEnabled()){
-            bubble.setAlpha(0f);bubble.setTranslationY(-dp(8));bubble.setScaleX(.9f);
-            bubble.animate().alpha(1).translationY(0).scaleX(1).setDuration(240)
-              .setInterpolator(new android.view.animation.PathInterpolator(.22f,.82f,.3f,1f)).start();
-        }else{bubble.setAlpha(1);bubble.setScaleX(1);bubble.setTranslationY(0);}
     }
 
     private String time(long ms){long sec=Math.max(0,ms)/1000;return String.format(Locale.ROOT,"%d:%02d",sec/60,sec%60);}
@@ -330,22 +541,31 @@ public final class IslandService extends Service {
             MediaSessionManager sessions = getSystemService(MediaSessionManager.class);
             if (sessions == null) return null;
             List<MediaController> active = sessions.getActiveSessions(grant);
-            MediaController paused = null;
+            MediaController paused = null, buffering=null;
             for (MediaController c : active) {
                 PlaybackState p = c.getPlaybackState();
                 if (p == null) continue;
                 if (p.getState() == PlaybackState.STATE_PLAYING) return c;
                 if (paused == null && p.getState() == PlaybackState.STATE_PAUSED) paused = c;
+                if(buffering==null&&(p.getState()==PlaybackState.STATE_BUFFERING||p.getState()==PlaybackState.STATE_CONNECTING))buffering=c;
             }
-            return paused;
+            return buffering!=null?buffering:paused;
         } catch (RuntimeException unavailable) { return null; }
     }
 
     private boolean makePill() {
-        LinearLayout ui = new LinearLayout(this);
+        LinearLayout ui = new LinearLayout(this){
+            @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
+                if(event.getActionMasked()==android.view.MotionEvent.ACTION_OUTSIDE){
+                    if(expanded)toggleExpanded();
+                    return false;
+                }
+                return super.dispatchTouchEvent(event);
+            }
+        };
         ui.setOrientation(LinearLayout.VERTICAL);
         ui.setGravity(Gravity.CENTER);
-        ui.setPadding(dp(10), 0, dp(10), 0);
+        ui.setPadding(dp(10),0,dp(10),0);
         artwork=new ArtPanel();
         ui.setBackground(artwork);
         ui.setClipToOutline(true);
@@ -366,7 +586,7 @@ public final class IslandService extends Service {
         compact.addView(idleHandle,new LinearLayout.LayoutParams(dp(24),dp(3)));
         compact.setOnClickListener(v -> toggleExpanded());
         compact.setOnLongClickListener(v -> {if(!expanded)toggleExpanded();return true;});
-        playbackButton = text("Reproduzir", 14);
+        playbackButton = mediaIcon("media_play","Reproduzir");
         playbackButton.setOnClickListener(v -> {
             // Re-resolve the session so a revoked grant or ended session does not control stale media.
             MediaController active = findSession();
@@ -379,59 +599,53 @@ public final class IslandService extends Service {
                 } else if (state != null) active.getTransportControls().play();
             } catch (RuntimeException unavailable) { update(); }
         });
-        pcButton = text("▣",17);
+        pcButton=new ImageButton(this);pcButton.setBackgroundColor(Color.TRANSPARENT);
+        pcButton.setPadding(dp(14),dp(14),dp(14),dp(14));
+        pcButton.setImageResource(getResources().getIdentifier("monitor","drawable",getPackageName()));
+        pcButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
         pcButton.setContentDescription("Monitor do Luma Remote");
         pcButton.setTooltipText("Monitor do Luma Remote");
         pcButton.setFocusable(true);
-        pcButton.setOnClickListener(v -> {
-            try {
-                Intent target = new Intent().setClassName(this, getPackageName() + ".RemoteActivity")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(target);expanded=false;adjust();
-            } catch (RuntimeException unavailable) {
-                Toast.makeText(this, "Não consegui abrir o Monitor do Luma Remote.", Toast.LENGTH_SHORT).show();
-            }
+        pcButton.setOnClickListener(v->{
+            monitorMode=true;expanded=true;monitorPanel.reload();adjust();
         });
-        lyrics = text("", 13);
+        lyrics = text("", 19);
         lyrics.setMaxLines(2);
         lyrics.setEllipsize(TextUtils.TruncateAt.END);
-        lyrics.setVisibility(View.GONE);
         ui.addView(compact,new LinearLayout.LayoutParams(-1,dp(46)));
-        noticeBubble=text("",12);noticeBubble.setMinHeight(dp(36));
-        noticeBubble.setPadding(dp(12),0,dp(12),0);noticeBubble.setGravity(Gravity.CENTER_VERTICAL);
-        noticeBubble.setSingleLine();noticeBubble.setEllipsize(TextUtils.TruncateAt.END);
-        noticeBubble.setTextColor(0xffe0f1fd);
-        GradientDrawable noticeBg=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff14253b,0xff0b111a});
-        noticeBg.setCornerRadius(dp(18));noticeBg.setStroke(dp(1),0xff35547a);noticeBubble.setBackground(noticeBg);
-        noticeBubble.setVisibility(View.GONE);
-        LinearLayout.LayoutParams noticeBounds=new LinearLayout.LayoutParams(-1,-2);
-        noticeBounds.setMargins(dp(3),0,dp(3),dp(6));ui.addView(noticeBubble,noticeBounds);
         details=new LinearLayout(this);details.setOrientation(LinearLayout.VERTICAL);details.setVisibility(View.GONE);
         details.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
         wide=getResources().getConfiguration().screenWidthDp>=700;
         LinearLayout mediaLane=new LinearLayout(this);mediaLane.setOrientation(LinearLayout.VERTICAL);
-        mediaLane.setPadding(dp(14),dp(4),dp(14),dp(6));
-
-        LinearLayout wordLane=new LinearLayout(this);wordLane.setOrientation(LinearLayout.VERTICAL);
+        mediaLane.setPadding(dp(4),0,dp(7),dp(2));
+        wordLane=new FrameLayout(this);wordLane.setAlpha(0f);wordLane.setVisibility(View.INVISIBLE);wordLane.setPadding(dp(7),0,dp(2),0);wordLane.setClipChildren(true);
         nowPlaying=new LinearLayout(this);nowPlaying.setOrientation(LinearLayout.VERTICAL);
-        nowPlaying.setGravity(Gravity.START);nowPlaying.setPadding(0,0,0,dp(1));
-        LinearLayout mediaTop=new LinearLayout(this);mediaTop.setGravity(Gravity.CENTER_VERTICAL);
-        mediaTop.addView(new View(this),new LinearLayout.LayoutParams(0,dp(38),1));
-        mediaTop.addView(pcButton,new LinearLayout.LayoutParams(dp(44),dp(44)));
-        TextView close=text("×",19);close.setContentDescription("Recolher ilha");close.setMinHeight(dp(44));close.setOnClickListener(v->toggleExpanded());
-        mediaTop.addView(close,new LinearLayout.LayoutParams(dp(37),dp(44)));
-        nowPlaying.addView(mediaTop,new LinearLayout.LayoutParams(-1,dp(45)));
-        trackTitle=text("",18);trackTitle.setMinHeight(0);trackTitle.setSingleLine();trackTitle.setEllipsize(TextUtils.TruncateAt.END);trackTitle.setGravity(Gravity.START);nowPlaying.addView(trackTitle,new LinearLayout.LayoutParams(-1,dp(26)));
-        trackArtist=text("",14);trackArtist.setMinHeight(0);trackArtist.setTextColor(0xffd3d0d2);trackArtist.setSingleLine();trackArtist.setEllipsize(TextUtils.TruncateAt.END);trackArtist.setGravity(Gravity.START);nowPlaying.addView(trackArtist,new LinearLayout.LayoutParams(-1,dp(21)));
+        nowPlaying.setGravity(Gravity.START);nowPlaying.setPadding(0,dp(7),0,0);
+        nowPlaying.setContentDescription("Reprodução. Toque para recolher.");
+        nowPlaying.setOnClickListener(v->toggleExpanded());
+        trackTitle=text("",15);trackTitle.setMinHeight(0);trackTitle.setSingleLine();trackTitle.setEllipsize(TextUtils.TruncateAt.END);trackTitle.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);nowPlaying.addView(trackTitle,new LinearLayout.LayoutParams(-1,dp(21)));
+        trackArtist=text("",12);trackArtist.setMinHeight(0);trackArtist.setTextColor(0xffd3d0d2);trackArtist.setSingleLine();trackArtist.setEllipsize(TextUtils.TruncateAt.END);trackArtist.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);nowPlaying.addView(trackArtist,new LinearLayout.LayoutParams(-1,dp(17)));
         mediaLane.addView(nowPlaying);
-        player=new LinearLayout(this);player.setGravity(Gravity.CENTER);
-        playbackButton.setTextSize(25);
-        previousButton=text("‹‹",23);previousButton.setContentDescription("Faixa anterior");
-        nextButton=text("››",23);nextButton.setContentDescription("Próxima faixa");
+        player=new LinearLayout(this){
+            @Override protected void onMeasure(int wSpec,int hSpec){
+                int n=0;
+                for(int i=0;i<getChildCount();i++)if(getChildAt(i).getVisibility()!=View.GONE)n++;
+                int offered=View.MeasureSpec.getSize(wSpec)-getPaddingLeft()-getPaddingRight();
+                int slot=View.MeasureSpec.getMode(wSpec)==View.MeasureSpec.UNSPECIFIED?dp(48):
+                        Math.min(dp(48),Math.max(1,offered/Math.max(1,n)));
+                for(int i=0;i<getChildCount();i++)getChildAt(i).getLayoutParams().width=slot;
+                super.onMeasure(wSpec,hSpec);
+            }
+        };
+        player.setGravity(Gravity.CENTER);
+        previousButton=mediaIcon("media_prev","Faixa anterior");
+        nextButton=mediaIcon("media_next","Próxima faixa");
+        shuffleButton=mediaIcon("media_shuffle","Modo aleatório");
+        saveButton=mediaIcon("media_save","Salvar faixa");
         previousButton.setOnClickListener(v->skip(false));nextButton.setOnClickListener(v->skip(true));
-        player.addView(previousButton,new LinearLayout.LayoutParams(dp(48),-2));
-        player.addView(playbackButton,new LinearLayout.LayoutParams(0,-2,1));
-        player.addView(nextButton,new LinearLayout.LayoutParams(dp(48),-2));
+        shuffleButton.setOnClickListener(v->sendCustom(true));saveButton.setOnClickListener(v->sendCustom(false));
+        for(ImageButton control:new ImageButton[]{shuffleButton,previousButton,playbackButton,nextButton,saveButton})
+            player.addView(control,new LinearLayout.LayoutParams(dp(48),dp(48)));
         progress=new SeekBar(this);
         progress.setMax(1000);progress.setContentDescription("Posição da faixa");
         wave=new WaveTrack();
@@ -447,28 +661,66 @@ public final class IslandService extends Service {
                 scrubbing=false;seekTo(seekController,(long)(trackDuration*view.getProgress()/1000d));seekController=null;
             }
         });
-        mediaLane.addView(progress,new LinearLayout.LayoutParams(-1,dp(36)));
+        mediaLane.addView(progress,new LinearLayout.LayoutParams(-1,dp(27)));
         timeRow=new LinearLayout(this);timeRow.setPadding(dp(13),0,dp(13),0);
-        playedAt=text("",11);playedAt.setMinHeight(0);playedAt.setTextColor(0xffa9c2d4);playedAt.setGravity(Gravity.START);
-        lengthLabel=text("",11);lengthLabel.setMinHeight(0);lengthLabel.setTextColor(0xffa9c2d4);lengthLabel.setGravity(Gravity.END);
+        playedAt=text("",10);playedAt.setMinHeight(0);playedAt.setTextColor(0xffa9c2d4);playedAt.setGravity(Gravity.START);
+        lengthLabel=text("",10);lengthLabel.setMinHeight(0);lengthLabel.setTextColor(0xffa9c2d4);lengthLabel.setGravity(Gravity.END);
         timeRow.addView(playedAt,new LinearLayout.LayoutParams(0,dp(15),1));
         timeRow.addView(lengthLabel,new LinearLayout.LayoutParams(0,dp(15),1));
         mediaLane.addView(timeRow,new LinearLayout.LayoutParams(-1,dp(15)));
-        mediaLane.addView(player);
-        lyricPrevious=neighbor();lyricNext=neighbor();
-        lyrics.setMinHeight(0);lyrics.setPadding(dp(14),dp(3),dp(14),dp(3));lyrics.setTextSize(15);
-        wordLane.addView(lyricPrevious);
-        wordLane.addView(lyrics);
-        wordLane.addView(lyricNext);
-        wordLane.setPadding(0,dp(7),0,dp(3));
-        details.addView(mediaLane,new LinearLayout.LayoutParams(-1,-2));
-        details.addView(wordLane,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout.LayoutParams controls=new LinearLayout.LayoutParams(-1,-2);
+        controls.topMargin=dp(5);
+        mediaLane.addView(player,controls);
+        lyricPrevious=neighbor();lyricNext=neighbor();lyricOutgoing=neighbor();
+        final float scaled=getResources().getDisplayMetrics().scaledDensity;
+        lyricRowHeight=Math.max(dp(46),Math.round((wide?22:19)*scaled*2.2f));
+        for(TextView line:new TextView[]{lyrics,lyricPrevious,lyricNext,lyricOutgoing}){
+            line.setMinHeight(0);line.setMaxLines(2);line.setEllipsize(TextUtils.TruncateAt.END);
+            line.setGravity(Gravity.CENTER);line.setIncludeFontPadding(false);
+            styleLyric(line,line==lyrics||line==lyricOutgoing);
+        }
+        lyricOutgoing.setVisibility(View.INVISIBLE);
+        lyricOutgoing.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        wordLane.addView(lyricPrevious,new FrameLayout.LayoutParams(-1,lyricRowHeight,Gravity.TOP));
+        wordLane.addView(lyricNext,new FrameLayout.LayoutParams(-1,lyricRowHeight,Gravity.BOTTOM));
+        wordLane.addView(lyricOutgoing,new FrameLayout.LayoutParams(-1,lyricRowHeight,Gravity.CENTER));
+        wordLane.addView(lyrics,new FrameLayout.LayoutParams(-1,lyricRowHeight,Gravity.CENTER));
+        LinearLayout mainRow=new LinearLayout(this);mainRow.setGravity(Gravity.CENTER_VERTICAL);mainRow.setBaselineAligned(false);
+        mainRow.addView(mediaLane,new LinearLayout.LayoutParams(0,-2,1.25f));
+        mainRow.addView(wordLane,new LinearLayout.LayoutParams(0,lyricRowHeight*3,1f));
+        FrameLayout shell=new FrameLayout(this);mediaShell=shell;shell.setPadding(0,dp(9),dp(28),dp(9));shell.setMinimumHeight(dp(wide?168:156));
+        shell.addView(mainRow,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL));
+        spotifyButton=new ImageButton(this);
+        spotifyButton.setBackgroundColor(Color.TRANSPARENT);
+        spotifyButton.setPadding(dp(13),dp(13),dp(13),dp(13));
+        spotifyButton.setImageResource(iconId("spotify_open"));
+        spotifyButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        spotifyButton.setContentDescription("Abrir reprodução no Spotify");
+        spotifyButton.setTooltipText("Abrir reprodução no Spotify");
+        spotifyButton.setFocusable(true);
+        spotifyButton.setVisibility(View.GONE);
+        spotifyButton.setOnClickListener(v->openCurrentSpotify());
+        LinearLayout corner=new LinearLayout(this);
+        corner.setGravity(Gravity.END|Gravity.TOP);
+        corner.addView(spotifyButton,new LinearLayout.LayoutParams(dp(42),dp(42)));
+        corner.addView(pcButton,new LinearLayout.LayoutParams(dp(42),dp(42)));
+        FrameLayout.LayoutParams remotePos=new FrameLayout.LayoutParams(-2,dp(42),Gravity.TOP|Gravity.END);
+        remotePos.rightMargin=-dp(28);remotePos.topMargin=-dp(5);shell.addView(corner,remotePos);
+        details.addView(shell,new LinearLayout.LayoutParams(-1,-2));
+        monitorPanel=new IslandMonitorPanel(this,new IslandMonitorPanel.Host(){
+            public void back(){hideMonitorKeyboard();monitorMode=false;adjust();}
+            public void editing(boolean yes){editingMonitor=yes;if(!yes)hideMonitorKeyboard();adjust();}
+            public void open(Intent launch){hideMonitorKeyboard();monitorMode=false;expanded=false;adjust();
+                try{startActivity(launch);}catch(RuntimeException e){Toast.makeText(IslandService.this,"Não consegui abrir a tela do monitor.",Toast.LENGTH_SHORT).show();}
+            }
+        });
+        monitorPanel.setVisibility(View.GONE);details.addView(monitorPanel,new LinearLayout.LayoutParams(-1,-2));
         ui.addView(details);
         playbackButton.setVisibility(View.GONE);
         try {
             wm.addView(ui, layout());
             pill = ui;
-            mediaKey=null;shownNotice=null;
+            mediaKey=null;
             currentWidth = layout().width;
             return true;
         } catch (RuntimeException unavailable) { stopSelf(); return false; }
@@ -476,19 +728,30 @@ public final class IslandService extends Service {
 
     private WindowManager.LayoutParams layout() {
         int max = Math.max(48, getResources().getConfiguration().screenWidthDp - 24);
-        int width = Math.min(max, expanded ? (wide?452:354) : (shownNotice!=null?225:controller!=null ? 208 : 94));
+        int width = Math.min(max, expanded ? (wide?452:354) : (controller!=null ? 208 : 94));
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(dp(width),
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                (editingMonitor ? 0 : WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                 PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         p.y = dp(6);
+        p.setFitInsetsTypes(android.view.WindowInsets.Type.statusBars()|android.view.WindowInsets.Type.displayCutout());
+        p.softInputMode=WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
         return p;
     }
 
+    private void hideMonitorKeyboard(){
+        editingMonitor=false;
+        if(pill!=null && pill.getWindowToken()!=null){
+            android.view.inputmethod.InputMethodManager input=getSystemService(android.view.inputmethod.InputMethodManager.class);
+            if(input!=null)input.hideSoftInputFromWindow(pill.getWindowToken(),0);
+            pill.clearFocus();
+        }
+    }
     private void toggleExpanded() {
         expanded = !expanded;
+        if(!expanded)hideMonitorKeyboard();
         adjust();
         update();
     }
@@ -496,37 +759,48 @@ public final class IslandService extends Service {
     private void adjust() {
         if(pill==null)return;
         if(morph!=null){morph.removeAllListeners();morph.cancel();morph=null;}
-        final LinearLayout active=pill, panel=details;
+        final LinearLayout active=pill,panel=details;
         final int fromHeight=Math.max(dp(46),active.getHeight());
         final int fromWidth=currentWidth<=0?layout().width:currentWidth;
         final boolean open=expanded;
-        final float fromArt=artwork.mix,toArt=open&&controller!=null?1f:0f;
-        panel.animate().cancel();
-        panel.setVisibility(open?View.VISIBLE:View.GONE);
+        final boolean smooth=android.animation.ValueAnimator.areAnimatorsEnabled();
+        closingPanel=!open&&smooth;
+        final float fromArt=artwork.mix,toArt=open&&controller!=null&&!monitorMode?1f:0f;
+        panel.animate().cancel();compact.animate().cancel();
+        panel.setVisibility(open||closingPanel?View.VISIBLE:View.GONE);
         preparingMotion=true;update();preparingMotion=false;
         final WindowManager.LayoutParams bounds=layout();
         final int finish=bounds.width;
         active.measure(View.MeasureSpec.makeMeasureSpec(finish,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
-        final int toHeight=Math.max(dp(46),active.getMeasuredHeight());
-        if(!android.animation.ValueAnimator.areAnimatorsEnabled()){
-            panel.setAlpha(1);artwork.setMix(toArt);resize(active,bounds,finish);return;
+        final int toHeight=open?Math.max(dp(46),active.getMeasuredHeight()):dp(46);
+        if(!smooth){
+            panel.setAlpha(1);panel.setTranslationY(0);blur(panel,0);artwork.setMix(toArt);resize(active,bounds,finish);return;
         }
-        if(open){panel.setAlpha(0);panel.animate().alpha(1).setStartDelay(55).setDuration(170).start();}
         morph=android.animation.ValueAnimator.ofFloat(0,1);
-        morph.setDuration(open?330:270);
-        morph.setInterpolator(new android.view.animation.PathInterpolator(.2f,.78f,.24f,1f));
+        morph.setDuration(open?360:295);
+        morph.setInterpolator(new android.view.animation.PathInterpolator(.20f,.78f,.24f,1f));
         morph.addUpdateListener(a->{
             if(active!=pill)return;
             float t=(Float)a.getAnimatedValue();
             artwork.setMix(fromArt+(toArt-fromArt)*t);
+            float visible=open?t:1-t;
+            panel.setAlpha(.18f+.82f*visible);
+            panel.setTranslationY((1-visible)*dp(open?-5:5));
+            blur(panel,(1-visible)*3.4f);
             bounds.height=Math.round(fromHeight+(toHeight-fromHeight)*t);
             resize(active,bounds,Math.round(fromWidth+(finish-fromWidth)*t));
         });
         morph.addListener(new android.animation.AnimatorListenerAdapter(){
             @Override public void onAnimationEnd(android.animation.Animator a){
                 if(active!=pill)return;
-                panel.setAlpha(1);artwork.setMix(toArt);
+                closingPanel=false;
+                panel.setAlpha(1);panel.setTranslationY(0);blur(panel,0);artwork.setMix(toArt);
+                if(!open){
+                    panel.setVisibility(View.GONE);compact.setVisibility(View.VISIBLE);monitorMode=false;
+                    compact.setAlpha(.30f);compact.animate().alpha(1).setDuration(105).start();
+                }
                 bounds.height=WindowManager.LayoutParams.WRAP_CONTENT;resize(active,bounds,finish);
+                update();
             }
         });
         morph.start();
@@ -541,25 +815,57 @@ public final class IslandService extends Service {
 
     private class ArtPanel extends android.graphics.drawable.Drawable {
         final android.graphics.Paint paint=new android.graphics.Paint(3);
-        android.graphics.Bitmap art;
-        float mix=0f, radius=dp(23);
+        android.graphics.Bitmap art, previous;
+        android.animation.ValueAnimator fade;
+        float mix=0f, radius=dp(23), cross=1f;
         void setMix(float x){if(Math.abs(mix-x)<.005f)return;mix=x;invalidateSelf();}
-        void setArt(android.graphics.Bitmap a){art=a;invalidateSelf();}
+        void setArt(android.graphics.Bitmap a){
+            if(fade!=null){fade.removeAllListeners();fade.cancel();}
+            previous=art;art=a;cross=1f;
+            if(!android.animation.ValueAnimator.areAnimatorsEnabled()){previous=null;invalidateSelf();return;}
+            fade=android.animation.ValueAnimator.ofFloat(0f,1f);fade.setDuration(340);
+            fade.addUpdateListener(v->{cross=(Float)v.getAnimatedValue();invalidateSelf();});
+            fade.addListener(new android.animation.AnimatorListenerAdapter(){@Override public void onAnimationEnd(android.animation.Animator m){previous=null;invalidateSelf();}});
+            fade.start();
+        }
+        void release(){if(fade!=null){fade.removeAllListeners();fade.cancel();}previous=null;art=null;}
+        void drawCropped(android.graphics.Canvas c, android.graphics.Bitmap cover, android.graphics.Rect b, float opacity){
+            if(cover==null||cover.isRecycled()||opacity<=0)return;
+            float scale=Math.max(b.width()/(float)cover.getWidth(),b.height()/(float)cover.getHeight());
+            float w=cover.getWidth()*scale,h=cover.getHeight()*scale;
+            float x=b.left+(b.width()-w)*.5f,y=b.top+(b.height()-h)*.53f;
+            paint.setColor(Color.WHITE);paint.setAlpha(Math.round(opacity*255));
+            c.drawBitmap(cover,null,new android.graphics.RectF(x,y,x+w,y+h),paint);
+        }
         int accent(){
-            try{int c=art.getPixel(art.getWidth()/2,art.getHeight()/2);return Color.rgb((Color.red(c)+510)/3,(Color.green(c)+510)/3,(Color.blue(c)+510)/3);}
-            catch(RuntimeException e){return 0xffb4d2ff;}
+            if(art==null||art.isRecycled())return 0xffb4d2ff;
+            try{
+                int[] hits=new int[24];float[] hues=new float[24],sats=new float[24],values=new float[24],hsv=new float[3];
+                for(int y=1;y<=11;y++)for(int x=1;x<=11;x++){
+                    int c=art.getPixel(x*art.getWidth()/12,y*art.getHeight()/12);
+                    Color.colorToHSV(c,hsv);
+                    if(hsv[1]<.27f||hsv[2]<.23f)continue;
+                    int bin=Math.min(23,(int)(hsv[0]/15));
+                    int w=2+(int)(3*hsv[1]+2*hsv[2]);
+                    hits[bin]+=w;hues[bin]+=w*hsv[0];sats[bin]+=w*hsv[1];values[bin]+=w*hsv[2];
+                }
+                int k=0;for(int i=1;i<24;i++)if(hits[i]>hits[k])k=i;
+                if(hits[k]==0)return 0xffb4d2ff;
+                return Color.HSVToColor(new float[]{hues[k]/hits[k],Math.min(.91f,sats[k]/hits[k]*1.06f),Math.max(.86f,values[k]/hits[k])});
+            }catch(RuntimeException e){return 0xffb4d2ff;}
         }
         @Override public void draw(android.graphics.Canvas c){
             android.graphics.Rect b=getBounds();float rad=radius;android.graphics.RectF rect=new android.graphics.RectF(b);
             paint.setShader(null);paint.setColor(Color.BLACK);c.drawRoundRect(rect,rad,rad,paint);
-            if(art==null||art.isRecycled()||b.isEmpty()||mix<=0)return;
+            if((art==null&&previous==null)||b.isEmpty()||mix<=0)return;
             android.graphics.Path cut=new android.graphics.Path();cut.addRoundRect(rect,rad,rad,android.graphics.Path.Direction.CW);
             int s=c.save();c.clipPath(cut);
-            float scale=Math.max(b.width()/(float)art.getWidth(),b.height()/(float)art.getHeight());
-            float x=b.exactCenterX()-art.getWidth()*scale/2f,y=b.exactCenterY()-art.getHeight()*scale/2f;
-            paint.setColor(Color.WHITE);paint.setAlpha(Math.round(mix*255));c.drawBitmap(art,null,new android.graphics.RectF(x,y,x+art.getWidth()*scale,y+art.getHeight()*scale),paint);
-            paint.setAlpha(255);paint.setShader(new android.graphics.LinearGradient(b.left,b.top,b.right,b.bottom,new int[]{0x90000000,0x68000000,0xbf000000},null,android.graphics.Shader.TileMode.CLAMP));
-            c.drawRect(rect,paint);paint.setShader(null);c.restoreToCount(s);
+            int layer=c.saveLayerAlpha(rect,Math.round(mix*255));
+            if(previous!=null)drawCropped(c,previous,b,art==null?1-cross:1f);
+            if(art!=null)drawCropped(c,art,b,cross);
+            paint.setAlpha(255);paint.setShader(new android.graphics.LinearGradient(b.left,b.top,b.right,b.bottom,new int[]{0x98000000,0x53000000,0x7e000000},null,android.graphics.Shader.TileMode.CLAMP));
+            c.drawRect(rect,paint);paint.setShader(null);
+            c.restoreToCount(layer);c.restoreToCount(s);
         }
         @Override public void getOutline(android.graphics.Outline outline){outline.setRoundRect(getBounds(),radius);}
         @Override public void setAlpha(int alpha){}
@@ -568,45 +874,51 @@ public final class IslandService extends Service {
     }
     private class WaveTrack extends android.graphics.drawable.Drawable {
         final android.graphics.Paint ink=new android.graphics.Paint(3);
+        final android.graphics.Path contour=new android.graphics.Path();
         int tint=0xffbbdcff;
         private boolean moving;
+        private long held, started;
         private final Runnable pulse=new Runnable(){public void run(){
-            if(!moving)return;invalidateSelf();scheduleSelf(this,SystemClock.uptimeMillis()+42);
+            if(!moving)return;invalidateSelf();scheduleSelf(this,SystemClock.uptimeMillis()+33);
         }};
         void setMoving(boolean on){
-            if(on==moving)return;moving=on;unscheduleSelf(pulse);invalidateSelf();
-            if(on)scheduleSelf(pulse,SystemClock.uptimeMillis()+42);
+            if(on==moving)return;
+            long now=SystemClock.uptimeMillis();
+            if(on)started=now;else held+=Math.max(0,now-started);
+            moving=on;unscheduleSelf(pulse);invalidateSelf();
+            if(on)scheduleSelf(pulse,now+33);
         }
         @Override protected boolean onLevelChange(int level){invalidateSelf();return true;}
         @Override public int getIntrinsicHeight(){return dp(19);}
         @Override public void draw(android.graphics.Canvas c){
-            android.graphics.Rect b=getBounds();float y=b.exactCenterY(),left=b.left+dp(1),right=b.right-dp(1);
+            android.graphics.Rect b=getBounds();float y=b.exactCenterY()+dp(2),left=b.left+dp(1),right=b.right-dp(1);
             if(right<=left)return;
-            ink.setColor(0x66ffffff);c.drawRoundRect(left,y-dp(2),right,y+dp(2),dp(2),dp(2),ink);
+            ink.setColor(0x6bffffff);c.drawRoundRect(left,y-dp(1.5f),right,y+dp(1.5f),dp(2),dp(2),ink);
             float end=left+(right-left)*getLevel()/10000f;
             if(end<=left)return;ink.setColor(tint);
-            c.drawRoundRect(left,y-dp(1),end,y+dp(2),dp(2),dp(2),ink);
-            if(end-left<dp(32))return;
-            android.graphics.Path shape=new android.graphics.Path();
-            shape.moveTo(left,y);
-            double phase=moving?SystemClock.uptimeMillis()*0.0048:0d;
-            float span=end-left;
-            for(int j=1;j<=40;j++){
-                float t=j/40f;
-                float envelope=(float)Math.pow(Math.sin(Math.PI*t),1.45);
-                float height=dp(8)*envelope*(.64f+.36f*(float)Math.sin(t*12-phase));
-                shape.lineTo(left+span*t,y-height);
+            c.drawRoundRect(left,y-dp(1.5f),end,y+dp(1.5f),dp(2),dp(2),ink);
+            if(end-left<dp(24))return;
+            double time=held+(moving?Math.max(0,SystemClock.uptimeMillis()-started):0);
+            for(int layer=1;layer>=0;layer--){
+                contour.reset();contour.moveTo(left,y);
+                float span=end-left;
+                for(int step=1;step<=54;step++){
+                    double t=step/54.0;
+                    double height=WaveMotion.height(t,time,layer)*dp(10);
+                    contour.lineTo(left+span*(float)t,y-(float)height);
+                }
+                contour.lineTo(end,y);contour.close();
+                ink.setColor((tint&0x00ffffff)|(layer==0?0xb8000000:0x70000000));
+                c.drawPath(contour,ink);
             }
-            shape.lineTo(end,y);shape.close();
-            c.drawPath(shape,ink);
         }
         @Override public void setAlpha(int alpha){ink.setAlpha(alpha);}
         @Override public void setColorFilter(android.graphics.ColorFilter f){ink.setColorFilter(f);}
         @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
     }
     private TextView neighbor(){
-        TextView t=text("",13);t.setMinHeight(0);t.setMaxLines(1);t.setEllipsize(TextUtils.TruncateAt.END);
-        t.setTextColor(0xff8996a3);t.setPadding(dp(14),dp(2),dp(14),dp(2));t.setVisibility(View.GONE);return t;
+        TextView t=text("",14);t.setMinHeight(0);t.setMaxLines(1);t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setTextColor(0xffc3c1c7);t.setGravity(Gravity.CENTER);t.setIncludeFontPadding(false);t.setPadding(0,dp(2),0,dp(2));return t;
     }
 
     private ImageView art(int edge){
@@ -626,7 +938,7 @@ public final class IslandService extends Service {
         return t;
     }
 
-    private int dp(int d) { return Math.round(d * getResources().getDisplayMetrics().density); }
+    private int dp(float d) { return Math.round(d * getResources().getDisplayMetrics().density); }
 
     @Override public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
@@ -640,7 +952,13 @@ public final class IslandService extends Service {
     private void removePill() {
         if(morph!=null){morph.removeAllListeners();morph.cancel();morph=null;}
         if(details!=null)details.animate().cancel();
-        if(noticeBubble!=null)noticeBubble.animate().cancel();
+        if(artwork!=null)artwork.release();
+        if(coverLoader!=null)coverLoader.clear();
+        handler.removeCallbacks(lyricPulse);lyricAnchor=null;lyricTimeline=null;lyricTrack="";lyricShowAfter=0;lyricShown=false;
+        if(lyricPresence!=null){lyricPresence.removeAllListeners();lyricPresence.cancel();lyricPresence=null;}
+        if(lyricMotion!=null)lyricMotion.cancel();
+        recentCover=null;coverKey=null;lyricKey="";closingPanel=false;monitorMode=false;editingMonitor=false;
+        if(notices!=null)notices.hide(false);
         if(wave!=null)wave.setMoving(false);
         if (pill != null) {
             try { wm.removeViewImmediate(pill); } catch (RuntimeException ignored) {}
@@ -655,7 +973,8 @@ public final class IslandService extends Service {
         if (receiveScreenEvents) unregisterReceiver(screenEvents);
         IslandNotifications.clear();AutoLyrics.cancelPending();
         removePill();
-        controller = null;
+        if(coverLoader!=null){coverLoader.close();coverLoader=null;}
+        controller = null;visualController=null;bindController(null);
         stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }

@@ -57,6 +57,9 @@ public final class MonitorActivity extends Activity implements SurfaceHolder.Cal
         pairedOnOpen=pair.getBoolean("verified",false);
         port.setText(pair.getString("port","43971"));
         if(pairedOnOpen){host.setText(pair.getString("host",""));id.setText(pair.getString("id",""));pin.setText(pair.getString("fingerprint",""));}
+        String inline=getIntent().getStringExtra("inline_host");
+        if(inline!=null){host.setText(inline);port.setText(getIntent().getStringExtra("inline_port"));
+          id.setText(getIntent().getStringExtra("inline_id"));pin.setText(getIntent().getStringExtra("inline_fingerprint"));}
         forget=new Button(this);forget.setText("Esquecer PC pareado");forget.setVisibility(pairedOnOpen?View.VISIBLE:View.GONE);
         forget.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Esquecer este PC?").setNegativeButton("Cancelar",null).setPositiveButton("Esquecer",(d,b)->{
             pair.edit().clear().apply();pairedOnOpen=false;host.setText("");id.setText("");pin.setText("");port.setText("43971");forget.setVisibility(View.GONE);
@@ -108,9 +111,10 @@ public final class MonitorActivity extends Activity implements SurfaceHolder.Cal
     }
     @Override public void onPostResume(){
         super.onPostResume();
-        if(pairedOnOpen&&!attemptedAutomatic&&!active){
+        boolean inline=getIntent().hasExtra("inline_host");
+        if((pairedOnOpen||inline)&&!attemptedAutomatic&&!active){
             attemptedAutomatic=true;
-            button.post(()->{if(!isFinishing()&&!active&&pairedOnOpen){status.setText("Conectando ao PC pareado…");start();}});
+            button.post(()->{if(!isFinishing()&&!active){status.setText("Conectando ao Monitor do Luma…");start();}});
         }
     }
     private EditText field(String hint,boolean numeric){

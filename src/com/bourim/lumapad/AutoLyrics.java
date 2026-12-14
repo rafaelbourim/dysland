@@ -59,10 +59,10 @@ public final class AutoLyrics {
     }
 
     /** Call from the UI tick only when the panel is visible and no imported LRC is present. */
-    public static synchronized String[] window(Context context, String title, String artist, String album,
-                                           long durationMs, long positionMs) {
+    static synchronized SyncedLrc source(Context context, String title, String artist, String album,
+                                           long durationMs) {
         if (!isEnabled(context) || !sane(title, true) || !sane(artist, true) || !sane(album, false)
-                || durationMs < 1000 || durationMs > 3600000 || positionMs < 0) {
+                || durationMs < 1000 || durationMs > 3600000) {
             if (requestKey != null) cancelPending();
             return null;
         }
@@ -72,7 +72,7 @@ public final class AutoLyrics {
         if (requestKey != null && !requestKey.equals(id)) cancelPending();
         long now = SystemClock.elapsedRealtime();
         Hit known = cache.get(id);
-        if (known != null && now < known.expires) return known.lrc == null ? null : known.lrc.window(positionMs);
+        if (known != null && now < known.expires) return known.lrc;
         if (known != null) cache.remove(id);
         if (requestKey == null && now >= nextRequestAt) {
             requestKey = id;
