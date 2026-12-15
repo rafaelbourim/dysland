@@ -31,3 +31,8 @@ As versões anteriores foram recuperadas do desenvolvimento local. Cada etiqueta
 | 0.5.1 | Identidade Dysland |
 | 0.5.2 | Ícone minimalista aprovado |
 | **0.5.3** | Nova tela inicial OLED: controles arredondados, organização mais simples e identidade aprovada mantida. É a versão de referência atual. |
+
+
+## 0.5.7 (código 31): Dysland Tablet e Monitor USB
+
+A Ilha Android passa a abrir o Monitor USB diretamente, sem etapa de detalhes depois do toque, com visor em tela cheia e adaptação de orientação quando aceita pelo driver. O host Windows independente passa a ficar em **windows/**, com assistente de primeiro pareamento, oferta em segundo plano e captura limitada à tela virtual selecionada. O código Android de referência foi movido para **android/**; os commits e tags anteriores continuam no Git. Este repositório não distribui as chaves nem recria assinaturas antigas.

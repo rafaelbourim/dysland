@@ -14,6 +14,20 @@ final class IslandMonitorPanel extends LinearLayout {
     private final TextView status, connect, edit, name, back;
     private final EditText address, port, identity, fingerprint;
     private boolean showForm;
+    private boolean lastUsb;
+    private final Runnable offerClock = new Runnable(){
+        @Override public void run() {
+            boolean ready = UsbMonitorOfferReceiver.available();
+            if (isShown() && ready != lastUsb) refresh();
+            if (isAttachedToWindow()) postDelayed(this,850);
+        }
+    };
+    @Override protected void onAttachedToWindow(){super.onAttachedToWindow();post(offerClock);}
+    @Override protected void onDetachedFromWindow(){removeCallbacks(offerClock);super.onDetachedFromWindow();}
+    @Override protected void onWindowVisibilityChanged(int visibility){
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility==VISIBLE && status!=null) refresh();
+    }
     IslandMonitorPanel(Context c, Host h) {
         super(c);hooks=h;setOrientation(VERTICAL);setPadding(dp(7),dp(3),dp(7),dp(6));
         pairing=c.getSharedPreferences("monitor_pair_v1",Context.MODE_PRIVATE);
@@ -56,12 +70,26 @@ final class IslandMonitorPanel extends LinearLayout {
     }
     private void refresh(){
         boolean paired=pairing.getBoolean("verified",false);
+        lastUsb=UsbMonitorOfferReceiver.available();
+        if(!showForm){
+            status.setText(lastUsb?"Monitor USB disponível neste Galaxy.":"Conecte o Galaxy ao PC para usar o Monitor USB.");
+            edit.setText("Outras conexões");
+            connect.setVisibility(VISIBLE);
+            connect.setText("Conectar por USB");
+            return;
+        }
         status.setText(showForm?"Use os dados exibidos pelo serviço de Monitor do PC.":paired?"PC pareado. Abra a tela para reconectar.":"Nenhum PC pareado.");
         edit.setText(showForm?"Cancelar":paired?"Editar par":"Parear PC");
         connect.setVisibility(showForm||paired?VISIBLE:GONE);
         connect.setText(showForm?"Conectar":"Abrir tela");
     }
     private void launch(){
+        if(!showForm){
+            Intent launchUsb=new Intent(getContext(),app.luma.remote.MonitorActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("island_usb_gesture_at",android.os.SystemClock.elapsedRealtime());
+            hooks.open(launchUsb);
+            return;
+        }
         Intent i=new Intent(getContext(),app.luma.remote.MonitorActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if(showForm){
             String h=address.getText().toString().trim(),p=port.getText().toString().trim(),

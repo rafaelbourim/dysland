@@ -16,7 +16,7 @@ final class MonitorWire {
     static final int HELLO=1, START=2, VIDEO=3, ERROR=4, HEARTBEAT=5, REQUEST_KEY=6,
             POINTER=7, CHANGE_RESOLUTION=8, RESOLUTION_CHANGED=9, AUTH=10,
             AUTHENTICATED=11, PHYSICAL=12, DISPLAY_ACTIVATE=13, DISPLAY_READY=14,
-            VIEWPORT_CHALLENGE=15, VIEWPORT_RESIZE=16, VIEWPORT_RESIZED=17;
+            VIEWPORT_CHALLENGE=15, VIEWPORT_RESIZE=16, VIEWPORT_RESIZED=17, USB_ORIENTATION=18;
 
     static final class Packet {
        final int kind;final byte[] data;
@@ -72,7 +72,7 @@ final class MonitorWire {
     static byte[] packet(int kind,byte[] body)throws IOException{
        switch(kind){
          case START: case REQUEST_KEY: case POINTER: case HEARTBEAT: case CHANGE_RESOLUTION:
-         case AUTH: case PHYSICAL: case DISPLAY_ACTIVATE: case VIEWPORT_RESIZE:break;
+         case AUTH: case PHYSICAL: case DISPLAY_ACTIVATE: case VIEWPORT_RESIZE: case USB_ORIENTATION:break;
          default:throw new IOException("Tipo de comando inválido.");
        }
        boolean valid=(kind==START&&(body.length==2||body.length==3))||
@@ -81,7 +81,7 @@ final class MonitorWire {
          (kind==CHANGE_RESOLUTION&&body.length==1)||
          (kind==AUTH&&body.length==32)||
          (kind==PHYSICAL&&body.length>=2&&body.length<=512)||
-         (kind==VIEWPORT_RESIZE&&body.length==40);
+         (kind==VIEWPORT_RESIZE&&body.length==40)||(kind==USB_ORIENTATION&&body.length==1&&(body[0]==0||body[0]==1));
        if(!valid)throw new IOException("Corpo de comando inválido.");
        return ByteBuffer.allocate(5+body.length).put((byte)kind).putInt(body.length).put(body).array();
     }

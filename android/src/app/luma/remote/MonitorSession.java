@@ -17,14 +17,45 @@ final class MonitorSession implements AutoCloseable {
     final String host, hostId, pin;
     final int port;
     private Socket socket;
+    private volatile String usbToken;
+    final boolean usbMode;
     private boolean closed;
     private boolean started;
     private final BlockingQueue<byte[]> input=new ArrayBlockingQueue<>(32);
     private Thread writer;
+    private int viewportAxis=-1;
+    private final BlockingQueue<Integer> orientation=new ArrayBlockingQueue<>(1);
+    synchronized void setUsbViewport(int width,int height){
+        if(!usbMode||closed||width<2||height<2||width==height)return;
+        int next=height>width?1:0;
+        if(next==viewportAxis)return;
+        viewportAxis=next;
+        orientation.clear();
+        orientation.offer(next);
+    }
 
-    MonitorSession(String host,int port,String hostId,String pin) throws IOException {
+    private synchronized void beginOrientation(OutputStream out){
+        if(closed)return;
+        writer=new Thread(()->{
+            int last=-1;
+            try{
+                while(true){
+                    int axis=orientation.take();
+                    if(axis!=last){write(out,MonitorWire.packet(MonitorWire.USB_ORIENTATION,new byte[]{(byte)axis}));last=axis;}
+                }
+            }catch(IOException failure){close();}
+            catch(InterruptedException ignored){Thread.currentThread().interrupt();}
+        },"dysland-usb-axis");
+        writer.setDaemon(true);
+        writer.start();
+    }
+
+    MonitorSession(String host,int port,String hostId,String pin,String usbToken) throws IOException {
         Transport.Pair check=new Transport.Pair(host,port,pin,"monitor-preview-validation");
         if(!hostId.matches("[a-f0-9]{32}"))throw new IOException("ID de Monitor inválido.");
+        if(usbToken!=null&&(!host.equals("127.0.0.1")||!usbToken.matches("[a-f0-9]{64}")))throw new IOException("Pareamento USB inválido.");
+        this.usbMode=usbToken!=null;
+        this.usbToken=usbToken;
         this.host=check.host;this.port=port;this.hostId=hostId;this.pin=check.pin;
     }
 
@@ -37,7 +68,7 @@ final class MonitorSession implements AutoCloseable {
     synchronized boolean inputReady(){return started&&!closed;}
 
     synchronized boolean pointer(int phase,int x,int y,int wheel){
-        if(closed||!started)return false;
+        if(usbMode||closed||!started)return false;
         try {
             if(input.offer(MonitorWire.pointer(phase,x,y,wheel)))return true;
             // Drop a replaceable update, not an edge. Closing on a full queue
@@ -75,7 +106,7 @@ final class MonitorSession implements AutoCloseable {
 
     @Override public synchronized void close(){
         if(closed)return;
-        closed=true;started=false;
+        closed=true;started=false;usbToken=null;orientation.clear();
         input.clear();
         if(writer!=null)writer.interrupt();
         if(socket!=null)try{socket.close();}catch(IOException ignored){}
@@ -99,8 +130,18 @@ final class MonitorSession implements AutoCloseable {
                 DataInputStream in=new DataInputStream(new BufferedInputStream(tls.getInputStream()));
                 OutputStream out=tls.getOutputStream();
                 MonitorWire.Hello hello=MonitorWire.parseHello(MonitorWire.read(in));
-                if(!hostId.equals(hello.hostId)||hello.nonce!=null)throw new IOException("Identidade ou modo de Monitor incompatível.");
+                String token=usbToken;
+                if(!hostId.equals(hello.hostId))throw new IOException("Identidade de Monitor incompatível.");
+                if(token!=null){
+                    if(hello.nonce==null)throw new IOException("O PC não oferece pareamento USB autenticado.");
+                    write(out,MonitorWire.packet(MonitorWire.AUTH,MonitorWire.externalProof(hello,hostId,token)));
+                    usbToken=null;
+                    MonitorWire.Packet auth=MonitorWire.read(in);
+                    if(auth.kind!=MonitorWire.AUTHENTICATED||!MessageDigest.isEqual(auth.data,new byte[]{1}))
+                        throw new IOException("Pareamento USB recusado.");
+                }else if(hello.nonce!=null)throw new IOException("Falta o código USB temporário.");
                 write(out,MonitorWire.packet(MonitorWire.START,new byte[]{30,1,0}));
+                if(usbMode && token!=null && "Dysland Monitor USB;rotate-v1".equals(hello.name))beginOrientation(out);
                 long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(18), nextKey=0;
                 boolean began=false;
                 tls.setSoTimeout(9000);
@@ -111,7 +152,7 @@ final class MonitorSession implements AutoCloseable {
                     switch(p.kind){
                         case MonitorWire.VIDEO:
                             if(receiver.video(p)){
-                                if(!began)beginInput(out);
+                                if(!began&&token==null)beginInput(out);
                                 began=true;
                             }
                             else if(now>=nextKey){

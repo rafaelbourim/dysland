@@ -13,7 +13,7 @@ final class MonitorDecoder implements AutoCloseable {
     private final Surface target;
     private final Runnable ready;
     private final BiConsumer<Integer,Integer> size;
-    private MediaCodec codec;
+    private volatile MediaCodec codec;
     private byte[] sps,pps;
     private boolean needKey=true;
     private volatile boolean rendered;
@@ -28,8 +28,9 @@ final class MonitorDecoder implements AutoCloseable {
         try{
             if(!target.isValid())throw new IOException("Superfície do Monitor indisponível.");
             MonitorWire.AnnexB n=MonitorWire.parseVideo(p);
-            if(n.sps!=null&&sps!=null&&!Arrays.equals(n.sps,sps)||
-               n.pps!=null&&pps!=null&&!Arrays.equals(n.pps,pps)){release();needKey=true;}
+            boolean changedSps=n.sps!=null&&sps!=null&&!Arrays.equals(n.sps,sps);
+            if(changedSps||
+               n.pps!=null&&pps!=null&&!Arrays.equals(n.pps,pps)){release();needKey=true;if(changedSps)pps=null;}
             if(n.sps!=null)sps=n.sps;
             if(n.pps!=null)pps=n.pps;
             boolean idr=false,hasVcl=false;
@@ -37,13 +38,14 @@ final class MonitorDecoder implements AutoCloseable {
             if(!hasVcl){drain(0);return !needKey;}
             if(needKey&&(!idr||sps==null||pps==null))return false;
             if(codec==null){
-                MediaFormat f=MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC,1280,960);
+                int[] dimensions=MonitorAvcSize.read(sps);
+                MediaFormat f=MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC,dimensions[0],dimensions[1]);
                 f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE,MonitorWire.MAX_VIDEO);
                 f.setByteBuffer("csd-0",withStart(sps));f.setByteBuffer("csd-1",withStart(pps));
                 codec=MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
                 codec.configure(f,target,null,0);
                 codec.setOnFrameRenderedListener((source,pts,nanos)->{
-                    if(!rendered){rendered=true;ready.run();}
+                    if(source==codec&&!rendered){rendered=true;ready.run();}
                 },new android.os.Handler(android.os.Looper.getMainLooper()));
                 codec.start();
             }
@@ -82,6 +84,6 @@ final class MonitorDecoder implements AutoCloseable {
             }else return;
         }
     }
-    private void release(){if(codec!=null){try{codec.release();}finally{codec=null;}}}
+    private void release(){MediaCodec old=codec;codec=null;if(old!=null)old.release();}
     @Override public void close(){release();}
 }

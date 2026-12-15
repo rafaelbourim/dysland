@@ -1,5 +1,5 @@
 <resources>
   <string name="app_name">Dysland</string>
-  <string name="listener_name">Dysland (mídia e avisos)</string>
+  <string name="listener_name">Dysland USB (mídia e avisos)</string>
   <color name="dysland_bg">#15171C</color>
 </resources>

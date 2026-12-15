@@ -9,10 +9,13 @@ import android.widget.*;
 import java.util.Locale;
 
 public final class MonitorActivity extends Activity implements SurfaceHolder.Callback {
-    private EditText host,port,id,pin;
+    private EditText host,port,id,pin,usbCode;
     private TextView status;
     private Button button, forget;
-    private boolean pairedOnOpen, attemptedAutomatic;
+    private boolean pairedOnOpen, attemptedAutomatic, offeredUsb;
+    private long usbWaitUntil;
+    private final android.os.Handler usbHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable usbStep=this::waitForUsb;
     private Switch pointerSwitch,zoomSwitch;
     private LinearLayout zoomControls;
     private Button zoomOut,zoomFit,zoomIn;
@@ -32,6 +35,66 @@ public final class MonitorActivity extends Activity implements SurfaceHolder.Cal
     private SurfaceView screen;
     private MonitorSession session;
     private int epoch,w=4,h=3;
+    private final Runnable hideUsbControls=()->{if(offeredUsb&&videoReady&&button!=null)button.setVisibility(View.GONE);};
+    private final Runnable publishUsbAxis=()->{
+        if(!offeredUsb||stage==null)return;
+        MonitorSession stream=this.live!=null?this.live:session;
+        if(stream!=null)stream.setUsbViewport(stage.getWidth(),stage.getHeight());
+    };
+    private void scheduleUsbAxis(){
+        if(!offeredUsb)return;
+        usbHandler.removeCallbacks(publishUsbAxis);
+        usbHandler.postDelayed(publishUsbAxis,180);
+    }
+
+    private void immersiveUsb(){
+        getWindow().setDecorFitsSystemWindows(false);
+        WindowManager.LayoutParams attrs=getWindow().getAttributes();
+        attrs.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        getWindow().setAttributes(attrs);
+        WindowInsetsController controller=getWindow().getInsetsController();
+        if(controller!=null){
+            controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsets.Type.systemBars());
+        }
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused&&offeredUsb)immersiveUsb();
+    }
+    @Override public void onConfigurationChanged(android.content.res.Configuration config){
+        super.onConfigurationChanged(config);
+        if(offeredUsb){immersiveUsb();scheduleUsbAxis();}
+    }
+    private void showUsbControls(){
+        if(!videoReady)return;
+        if(button.getVisibility()==View.VISIBLE){hideUsbControls.run();return;}
+        button.setVisibility(View.VISIBLE);
+        usbHandler.removeCallbacks(hideUsbControls);
+        if(!((android.view.accessibility.AccessibilityManager)getSystemService(ACCESSIBILITY_SERVICE)).isTouchExplorationEnabled())
+            usbHandler.postDelayed(hideUsbControls,4000);
+    }
+
+    private void showUsbShell(){
+        FrameLayout root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);
+        ((android.view.ViewGroup)stage.getParent()).removeView(stage);
+        ((android.view.ViewGroup)status.getParent()).removeView(status);
+        ((android.view.ViewGroup)button.getParent()).removeView(button);
+        root.addView(stage,new FrameLayout.LayoutParams(-1,-1));
+        root.addView(status,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        status.setGravity(Gravity.CENTER);status.setPadding(dp(20),dp(12),dp(20),dp(12));
+        FrameLayout.LayoutParams ctl=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);
+        ctl.setMargins(dp(12),dp(16),dp(16),dp(12));
+        root.addView(button,ctl);
+        android.graphics.drawable.GradientDrawable pill=new android.graphics.drawable.GradientDrawable();
+        pill.setColor(Color.argb(218,24,24,29));pill.setCornerRadius(dp(24));
+        button.setBackground(pill);button.setTextColor(Color.WHITE);button.setAllCaps(false);
+        button.setPadding(dp(18),0,dp(18),0);button.setMinimumHeight(dp(48));
+        stage.setOnTouchListener(null);stage.setOnClickListener(v->showUsbControls());
+        stage.setContentDescription("Toque para exibir o controle de desconexão");
+        setContentView(root);
+        immersiveUsb();
+    }
     private boolean active;
     private LinearLayout form;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -45,14 +108,16 @@ public final class MonitorActivity extends Activity implements SurfaceHolder.Cal
             v.setPadding(dp(20)+bars.left,dp(24)+bars.top,dp(20)+bars.right,dp(12)+bars.bottom);
             return insets;
         });
-        TextView title=new TextView(this);title.setText("Luma Monitor · Wi-Fi");title.setTextSize(23);title.setTextColor(Color.WHITE);
+        TextView title=new TextView(this);title.setText("Monitor do Dysland");title.setTextSize(23);title.setTextColor(Color.WHITE);
         shell.addView(title);
         status=new TextView(this);status.setTextColor(Color.rgb(164,199,231));status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        status.setText("Primeiro pareamento: use os dados exibidos pelo serviço de Monitor do Luma no PC.");shell.addView(status);
+        status.setText("Use os dados exibidos pelo Monitor do Dysland no PC. Para USB, use 127.0.0.1 e o código temporário.");shell.addView(status);
         ScrollView scroll=new ScrollView(this);form=new LinearLayout(this);form.setOrientation(1);scroll.addView(form);
         shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         host=field("Endereço do PC",false);port=field("Porta do Monitor",true);
         id=field("ID do host do Luma",false);pin=field("Impressão digital do certificado (SHA-256)",false);
+                usbCode=field("Código USB temporário (se fornecido no PC)",false);
+        usbCode.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         android.content.SharedPreferences pair=getSharedPreferences("monitor_pair_v1",MODE_PRIVATE);
         pairedOnOpen=pair.getBoolean("verified",false);
         port.setText(pair.getString("port","43971"));
@@ -60,16 +125,30 @@ public final class MonitorActivity extends Activity implements SurfaceHolder.Cal
         String inline=getIntent().getStringExtra("inline_host");
         if(inline!=null){host.setText(inline);port.setText(getIntent().getStringExtra("inline_port"));
           id.setText(getIntent().getStringExtra("inline_id"));pin.setText(getIntent().getStringExtra("inline_fingerprint"));}
-        forget=new Button(this);forget.setText("Esquecer PC pareado");forget.setVisibility(pairedOnOpen?View.VISIBLE:View.GONE);
+        offeredUsb=getIntent().hasExtra("island_usb_gesture_at") || (saved!=null && saved.getBoolean("usbViewer",false));
+        if(offeredUsb){
+            long tap=getIntent().getLongExtra("island_usb_gesture_at",-1);
+            getIntent().removeExtra("island_usb_gesture_at");
+            long now=android.os.SystemClock.elapsedRealtime();
+            if(saved==null && tap>=0 && now>=tap && now-tap<=2000) usbWaitUntil=tap+18_000;
+            scroll.setVisibility(View.GONE);
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            status.setText(usbWaitUntil>now?"Aguardando o PC…":"Volte à Ilha e toque em Monitor novamente.");
+        }
+        forget=new Button(this);forget.setText("Esquecer PC pareado");forget.setVisibility(pairedOnOpen&&!offeredUsb?View.VISIBLE:View.GONE);
         forget.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Esquecer este PC?").setNegativeButton("Cancelar",null).setPositiveButton("Esquecer",(d,b)->{
             pair.edit().clear().apply();pairedOnOpen=false;host.setText("");id.setText("");pin.setText("");port.setText("43971");forget.setVisibility(View.GONE);
             status.setText("Primeiro pareamento: use os dados do serviço de Monitor do PC.");
         }).show());
         form.addView(forget);
         stage=new FrameLayout(this);stage.setBackgroundColor(Color.BLACK);shell.addView(stage,new LinearLayout.LayoutParams(-1,0,1));stage.setVisibility(View.GONE);
-        stage.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fit());
+        stage.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{fit();scheduleUsbAxis();});
         stage.setOnTouchListener((v,event)->localZoom&&touchZoom(event));
-        button=new Button(this);button.setText("Conectar");button.setOnClickListener(v->{if(active){stop("Monitor encerrado.");return;}start();});
+        button=new Button(this);button.setText(offeredUsb?"Voltar à Ilha":"Conectar");
+        button.setOnClickListener(v->{
+            if(offeredUsb){usbWaitUntil=0;usbHandler.removeCallbacks(usbStep);if(active||session!=null)stop("Monitor desconectado.");finish();return;}
+            if(active){stop("Monitor encerrado.");return;}start();
+        });
         pointerSwitch=new Switch(this);
         pointerSwitch.setText("Ativar toque no PC");
         pointerSwitch.setTextColor(Color.WHITE);
@@ -103,16 +182,27 @@ public final class MonitorActivity extends Activity implements SurfaceHolder.Cal
         });
         zoomControls.setVisibility(View.GONE);
         shell.addView(zoomSwitch);shell.addView(zoomControls);
-        shell.addView(button);setContentView(shell);shell.requestApplyInsets();
+        shell.addView(button);if(offeredUsb)showUsbShell();else {setContentView(shell);shell.requestApplyInsets();}
         pointer=new MonitorPointer((phase,x,y,wheel)->{
             MonitorSession stream=live;
             return writable&&stream!=null&&stream.pointer(phase,x,y,wheel);
         },ViewConfiguration.get(this).getScaledTouchSlop());
     }
+    @Override protected void onSaveInstanceState(Bundle state){
+        super.onSaveInstanceState(state);
+        state.putBoolean("usbViewer",offeredUsb);
+    }
     @Override public void onPostResume(){
         super.onPostResume();
+        if(offeredUsb){
+            if(usbWaitUntil>0 && !attemptedAutomatic && !active){
+                attemptedAutomatic=true;
+                usbHandler.post(usbStep);
+            }
+            return;
+        }
         boolean inline=getIntent().hasExtra("inline_host");
-        if((pairedOnOpen||inline)&&!attemptedAutomatic&&!active){
+        if(!offeredUsb&&(pairedOnOpen||inline)&&!attemptedAutomatic&&!active){
             attemptedAutomatic=true;
             button.post(()->{if(!isFinishing()&&!active){status.setText("Conectando ao Monitor do Luma…");start();}});
         }
@@ -123,17 +213,40 @@ public final class MonitorActivity extends Activity implements SurfaceHolder.Cal
         e.setInputType(numeric?2:android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         form.addView(e,new LinearLayout.LayoutParams(-1,-2));return e;
     }
+    private void waitForUsb(){
+        if(!offeredUsb || isFinishing() || active || usbWaitUntil==0)return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(now>=usbWaitUntil){stop("O PC não respondeu. Confira o cabo e tente de novo pela Ilha.");return;}
+        android.content.Intent offer=com.bourim.lumapad.UsbMonitorOfferReceiver.take(this);
+        if(offer==null){usbHandler.postDelayed(usbStep,300);return;}
+        String host=offer.getStringExtra("inline_host"), p=offer.getStringExtra("inline_port"), id=offer.getStringExtra("inline_id");
+        String pin=offer.getStringExtra("inline_fingerprint"), code=offer.getStringExtra("inline_usb_code");
+        long expiry=offer.getLongExtra("inline_usb_accepted_until",0L);
+        offer.removeExtra("inline_usb_code");
+        if("127.0.0.1".equals(host) && p!=null && p.matches("[0-9]{5}") && id!=null && id.matches("[a-f0-9]{32}")
+                && pin!=null && pin.matches("[a-f0-9]{64}") && code!=null && code.matches("[a-f0-9]{64}") && expiry>now && expiry-now<=90_000L) {
+            int port=Integer.parseInt(p);
+            if(port>=49152&&port<=65535) try { session=new MonitorSession(host,port,id,pin,code); } catch(Exception ignored) { session=null; }
+        }
+        if(session==null){usbHandler.postDelayed(usbStep,300);return;}
+        showStream();
+    }
     private void start(){
+        if(offeredUsb)return;
         try{session=new MonitorSession(host.getText().toString().trim(),Integer.parseInt(port.getText().toString().trim()),
-                id.getText().toString().trim().toLowerCase(Locale.ROOT),pin.getText().toString().trim());}
-        catch(Exception ex){status.setText("Confira endereço, porta, ID e a impressão digital obtidos diretamente do PC.");return;}
+                id.getText().toString().trim().toLowerCase(Locale.ROOT),pin.getText().toString().trim(),usbCode.length()==0?null:usbCode.getText().toString().trim().toLowerCase(Locale.ROOT));
+            usbCode.setText("");}
+        catch(Exception ex){status.setText("Confira endereço, porta, ID, impressão digital e, para USB, o código temporário.");return;}
+        showStream();
+    }
+    private void showStream(){
         ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(button.getWindowToken(),0);
-        active=true;videoReady=false;epoch++;w=4;h=3;button.setText("Encerrar");status.setText("Conferindo a identidade do PC…");
+        active=true;videoReady=false;epoch++;w=4;h=3;button.setText(offeredUsb?"Desconectar":"Encerrar");status.setText(offeredUsb?"Conectando…":"Conferindo a identidade do PC.");
         ((View)form.getParent()).setVisibility(View.GONE);
         stage.setVisibility(View.VISIBLE);
-        screen=new SurfaceView(this);screen.getHolder().addCallback(this);
+        screen=new SurfaceView(this);if(offeredUsb&&android.os.Build.VERSION.SDK_INT>=34)screen.setSurfaceLifecycle(SurfaceView.SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT);screen.getHolder().addCallback(this);
         screen.setContentDescription("Vídeo do PC");
-        screen.setOnTouchListener((v,event)->!localZoom&&touch(event));
+        if(!offeredUsb)screen.setOnTouchListener((v,event)->!localZoom&&touch(event));
         screen.setOnGenericMotionListener((v,event)->generic(event));
         screen.setOnHoverListener((v,event)->generic(event));
         screen.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
@@ -146,20 +259,29 @@ public final class MonitorActivity extends Activity implements SurfaceHolder.Cal
     @Override public void surfaceCreated(SurfaceHolder holder){
         if(!active||session==null)return;
         MonitorSession wire=session;session=null;live=wire;
-        int generation=epoch;Surface surface=holder.getSurface();
+        if(offeredUsb)wire.setUsbViewport(stage.getWidth(),stage.getHeight());int generation=epoch;Surface surface=holder.getSurface();
         Thread worker=new Thread(()->{
             try(MonitorDecoder decoder=new MonitorDecoder(surface,()->ui(generation,()->{
                 status.setText("Tela do PC · toque desligado até você ativar");
+                if (!wire.usbMode) {
                 getSharedPreferences("monitor_pair_v1",MODE_PRIVATE).edit()
                     .putString("host",wire.host).putString("port",String.valueOf(wire.port))
                     .putString("id",wire.hostId).putString("fingerprint",wire.pin).putBoolean("verified",true).apply();
                 pairedOnOpen=true;forget.setVisibility(View.VISIBLE);
-                videoReady=true;pointerSwitch.setVisibility(View.VISIBLE);zoomSwitch.setVisibility(View.VISIBLE);
+                  } else status.setText(offeredUsb?"Monitor conectado":"Monitor USB conectado (somente visualização).");
+                videoReady=true;
+                if(offeredUsb){
+                    status.setVisibility(View.GONE);hideUsbControls.run();
+                    if(((android.view.accessibility.AccessibilityManager)getSystemService(ACCESSIBILITY_SERVICE)).isTouchExplorationEnabled())
+                        button.setVisibility(View.VISIBLE);
+                }else{
+                    pointerSwitch.setVisibility(wire.usbMode?View.GONE:View.VISIBLE);zoomSwitch.setVisibility(View.VISIBLE);
+                }
             }),
                     (width,height)->ui(generation,()->{w=width;h=height;fit();}))){
                 wire.run(decoder::video);
             }catch(Exception failure){
-                ui(generation,()->stop("Sem vídeo. Verifique se o PC está na mesma rede e o serviço Monitor do Luma está em execução. O serviço de status do Windows não transmite imagem."));
+                ui(generation,()->{if(offeredUsb&&!videoReady&&usbWaitUntil>android.os.SystemClock.elapsedRealtime()){stop("Aguardando o PC…",false);usbHandler.post(usbStep);}else stop(wire.usbMode ? "Monitor USB indisponível. Confira o cabo e tente de novo pela Ilha." : "Sem vídeo. Confira a rede e o Monitor do Dysland no PC.");});
             }finally{wire.close();}
         },"luma-monitor");
         worker.start();
@@ -293,7 +415,10 @@ public final class MonitorActivity extends Activity implements SurfaceHolder.Cal
     }
     @Override public void surfaceChanged(SurfaceHolder h,int format,int width,int height){}
     @Override public void surfaceDestroyed(SurfaceHolder h){if(active)stop("Superfície indisponível. Reconecte para continuar.");}
-    private void stop(String message){
+    private void stop(String message){stop(message,true);}
+    private void stop(String message,boolean endUsbGesture){
+        usbHandler.removeCallbacks(usbStep);
+        usbHandler.removeCallbacks(publishUsbAxis);usbHandler.removeCallbacks(hideUsbControls);if(endUsbGesture)usbWaitUntil=0;if(offeredUsb){status.setVisibility(View.VISIBLE);button.setVisibility(View.VISIBLE);}
         pointerSwitch.setChecked(false);
         pointerSwitch.setVisibility(View.GONE);
         videoReady=false;zoomSwitch.setChecked(false);zoomSwitch.setVisibility(View.GONE);
@@ -303,9 +428,9 @@ public final class MonitorActivity extends Activity implements SurfaceHolder.Cal
         if(session!=null){session.close();session=null;}
         if(live!=null){live.close();live=null;}
         if(screen!=null){screen.getHolder().removeCallback(this);stage.removeView(screen);screen=null;}
-        stage.setVisibility(View.GONE);((View)form.getParent()).setVisibility(View.VISIBLE);status.setText(message);
-        button.setText("Conectar");getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        stage.setVisibility(View.GONE);((View)form.getParent()).setVisibility(offeredUsb?View.GONE:View.VISIBLE);status.setText(message);
+        button.setText(offeredUsb?"Voltar à Ilha":"Conectar");getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
     @Override public void onPause(){if(pointerSwitch!=null)pointerSwitch.setChecked(false);if(zoomSwitch!=null)zoomSwitch.setChecked(false);super.onPause();}
-    @Override public void onStop(){if(active)stop("Monitor encerrado ao sair da tela.");super.onStop();}
+    @Override public void onStop(){if(active||session!=null||offeredUsb)stop("Monitor encerrado ao sair da tela.");super.onStop();}
 }

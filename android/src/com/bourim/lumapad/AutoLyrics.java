@@ -25,7 +25,7 @@ import javax.net.ssl.HttpsURLConnection;
 public final class AutoLyrics {
     private static final String PREFS = "luma_lyrics_online", KEY = "enabled";
     private static final String HOST = "https://lrclib.net";
-    private static final String UA = "Dysland/0.5.1 (https://github.com/rafaelbourim)";
+    private static final String UA = "Dysland-Tablet/0.5.7 (https://github.com/rafaelbourim/dysland)";
     private static final long SUCCESS = 2 * 60 * 60_000L, MISS = 30 * 60_000L, TRANSIENT = 2 * 60_000L;
     private static final int MAX_GET = 384_000, MAX_SEARCH = 900_000;
     private static final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(1, task -> {
