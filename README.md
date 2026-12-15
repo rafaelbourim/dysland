@@ -43,7 +43,7 @@ A velocidade e a nitidez variam conforme máquina, driver, resolução, cabo e d
 
 `android/` guarda o código de referência Android, o Manifesto, os recursos e o script de compilação. `windows/` guarda o host USB em Python, o conversor NV12 em C# e os testes. Drivers, APKs, binários de dependências, chaves e dados de pareamento não são incluídos.
 
-O histórico anterior do projeto aparece também sob o nome **Luma Pad**. Use o histórico Git para versões antigas; os builds e as assinaturas antigas não são recriados pelo código atual. Erros e ideias podem ser enviados por [Issues](https://github.com/rafaelbourim/dysland/issues). A licença de distribuição do Dysland ainda não foi definida. Dependências externas mantêm seus próprios termos.
+O histórico anterior do projeto aparece também sob o nome **Luma Pad**. Use o histórico Git para versões antigas; os builds e as assinaturas antigas não são recriados pelo código atual. Erros e ideias podem ser enviados por [Issues](https://github.com/rafaelbourim/dysland/issues). O Dysland é distribuído sob a [licença MIT](LICENSE). Dependências externas mantêm seus próprios termos.
 
 
 Veja também o [histórico preservado](docs/HISTORICO.md), o [guia de contribuição](CONTRIBUTING.md) e as [regras de versão](docs/VERSOES.md).
