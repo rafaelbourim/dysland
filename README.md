@@ -80,4 +80,4 @@ Consulte [versões e compatibilidade](docs/VERSOES.md) para saber onde entra cad
 
 ## Componentes e licença
 
-A interface usa Segoe UI do próprio Windows. Qt/PySide6 e WinRT são instalados separadamente, via pip, sob as licenças dos respectivos projetos. Este clone usa o material de vidro em QML; o shader de transição da capa vem acompanhado da fonte GLSL. Não distribui Inter, binários do Qt ou o shader de vidro sem fonte rastreada. **Nenhuma licença de código próprio foi declarada**; publicação não concede, por si só, direitos de redistribuição.
+A interface usa Segoe UI do próprio Windows. Qt/PySide6 e WinRT são instalados separadamente, via pip, sob as licenças dos respectivos projetos. Este clone usa o material de vidro em QML; o shader de transição da capa vem acompanhado da fonte GLSL. Não distribui Inter, binários do Qt ou o shader de vidro sem fonte rastreada. O código próprio do Dysland PC é distribuído sob a [licença MIT](LICENSE).
