@@ -10,12 +10,18 @@ Ilha dinâmica para Android. Controle a música, acompanhe a letra e consulte no
 | Configurar o tablet como monitor auxiliar | [Windows: primeiro pareamento, uso e remoção](docs/tablet-monitor-usb.md) |
 | Entender segurança, arquitetura e diagnóstico | [Protocolo e testes](docs/tablet-protocolo-usb.md) |
 
-## A Ilha em uso
+## Capturas
 
-<p><img src="docs/images/ilha-recolhida.png" width="280" alt="Ilha recolhida mostrando a faixa atual"></p>
-<p><img src="docs/images/ilha-expandida.png" width="520" alt="Ilha expandida com controles e letras"></p>
+As imagens abaixo são da interface Android **0.5.3**, em ambiente de teste com faixa, capa e letra fictícias. Elas mostram a Ilha e a configuração inicial, não o visor USB da versão 0.5.7.
 
-*Capturas ilustrativas da interface 0.5.3, com conteúdo fictício. O modo Monitor foi atualizado depois dessas capturas.*
+### Ilha recolhida e expandida
+
+<p><img src="docs/images/ilha-recolhida.png" width="280" alt="Ilha recolhida com a capa e o título de uma faixa fictícia"></p>
+<p><img src="docs/images/ilha-expandida.png" width="612" alt="Ilha expandida com controles de reprodução e três linhas de letra sincronizada"></p>
+
+### Tela inicial
+
+<p><img src="docs/images/tela-inicial.png" width="360" alt="Tela inicial do Dysland Tablet com prévia da Ilha, preferências e atalho Monitor do PC"></p>
 
 ## O que já tem
 
