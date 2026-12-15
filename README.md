@@ -2,6 +2,22 @@
 
 Ambiente de desktop para Windows com Ilha, Dock e barra superior. É a continuação do Luma Desktop, agora com o nome público Dysland PC. O [Dysland Tablet](https://github.com/rafaelbourim/dysland) é um projeto separado. Este clone não instala, captura nem transmite para o Galaxy.
 
+## Capturas
+
+Interface renderizada pelo **Dysland PC** com dados simulados. Nenhuma janela da área de trabalho pessoal foi capturada.
+
+### Ilha · reprodução expandida
+
+<p><img src="docs/images/ilha-midia.png" width="744" alt="Ilha expandida com capa de faixa fictícia, barra de progresso e controles de mídia"></p>
+
+### Central de Controle
+
+<p><img src="docs/images/central-controle.png" width="450" alt="Central de Controle com cartões de rede, Bluetooth, reprodução, tela e som"></p>
+
+### Dock
+
+<p><img src="docs/images/dock.png" width="450" alt="Dock com os atalhos Iniciar, Explorador, Aplicativos, Busca e Downloads"></p>
+
 ## Linha base
 
 **2026.12.14** identifica a instalação Windows consolidada com correções locais da noite de 14/12, horário de Brasília. Não representa um histórico de versões publicadas. O clone não inclui dados do usuário, drivers, runtimes, prompts, Lousa, wallpaper nem servidor de Monitor USB.
