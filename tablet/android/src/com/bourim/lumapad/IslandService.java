@@ -1144,9 +1144,9 @@ public final class IslandService extends Service {
         railButton(actionRail,pcButton);
         reverseMonitorButton=new IslandIconAction(this,"island_reverse_monitor","Mostrar Galaxy no Windows");
         reverseMonitorButton.setOnClickListener(v->{
-            if(ReverseMonitorLauncher.start(ok->{
+            if(ReverseMonitorLauncher.start(this,ok->{
                 v.setEnabled(true);
-                if(!ok)Toast.makeText(this,"Não foi possível abrir o Galaxy no PC. Confira o cabo USB.",Toast.LENGTH_SHORT).show();
+                if(!ok)Toast.makeText(this,"Confira o cabo USB, o pareamento e a ponte no PC.",Toast.LENGTH_SHORT).show();
             }))v.setEnabled(false);
         });
         railButton(actionRail,reverseMonitorButton);
