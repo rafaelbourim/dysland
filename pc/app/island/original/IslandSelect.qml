@@ -48,3 +48,4 @@ ComboBox {
         background: Rectangle { radius: 14; color: P.popup; border.width: 1; border.color: P.divider }
     }
 }
+

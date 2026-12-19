@@ -2,7 +2,7 @@
 
 Ilha dinâmica para Android. Controle a música, acompanhe a letra e consulte notificações sem sair do aplicativo que já está usando. Em um Windows compatível, o modo **Monitor** também pode transformar o tablet em uma extensão do desktop pelo cabo USB, usando exclusivamente uma tela virtual dedicada.
 
-**Versão de referência deste código:** 0.5.7 (31). O nome visível no Android é **Dysland**. O monitor USB é experimental. O [Dysland PC](https://github.com/rafaelbourim/dysland-pc), a interface de desktop, é mantido à parte e não é pré-requisito.
+**Versão Android deste código:** 0.5.39 (58). O nome visível no Android é **Dysland**. O monitor USB é experimental. O [Dysland PC](../pc/README.md) está no mesmo repositório, mas a instalação continua independente. Esta versão inclui teclado e touchpad USB, ações da Ilha, assistente e melhorias de mídia. O modo Galaxy → PC da instalação de desenvolvimento depende de uma ponte e pareamento local que ainda não fazem parte do instalador público; o modo não é ativado no APK compilado deste checkout.
 
 | O que você quer fazer | Guia |
 | --- | --- |

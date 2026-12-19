@@ -228,7 +228,7 @@ class TopBars(QObject):
 
     def create_bar(self, screen):
         view = QQuickView()
-        view.setTitle("Dysland | Barra superior")
+        view.setTitle("Luma | Barra superior")
         view.setScreen(screen)
         view.setFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint |
                       Qt.WindowType.WindowStaysOnTopHint)

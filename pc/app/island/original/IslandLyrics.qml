@@ -138,3 +138,4 @@ Item {
         Item { Layout.fillHeight:true;visible:q.dataNow.state!=="synced" && q.dataNow.state!=="plain" }
     }
 }
+

@@ -56,7 +56,7 @@ def normalize(item,zone):
     return dict(source_id='calendar:primary:'+key,title=title,date=start[field],end=end[field],
                 all_day=all_day,url=valid_link(item.get('htmlLink'),{'calendar.google.com','www.google.com'}),
                 meeting_url=valid_link(meeting,{'meet.google.com'}))
-
+                
 def read_range(read_page,first,zone='America/Sao_Paulo'):
     """read_page(params) must be a separately authorized primary-calendar read."""
     if not callable(read_page):

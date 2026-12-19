@@ -145,7 +145,7 @@ class Search:
     def __init__(self,app,reduced,opener=open_start_app):
         self.screen=None
         self.view=QQuickView()
-        self.view.setTitle('Dysland | Busca')
+        self.view.setTitle('Luma | Busca')
         self.view.setFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
         self.view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
         self.view.setColor(QColor('transparent'))

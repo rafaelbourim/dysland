@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "CentralTokens.js" as Tokens
+import "../rbglass" as RB
 
 ColumnLayout {
     id: panel
@@ -14,6 +15,10 @@ ColumnLayout {
     signal requestedClose()
     spacing: Tokens.gap
 
+    property Item captureArea: panel
+    Component { id: glassSourceComponent; RB.BackdropLayer { targetItem: panel.captureArea; softness: 7.0 } }
+    property var glassSource: null
+    Component.onCompleted: glassSource = glassSourceComponent.createObject(panel.parent || panel, {visible: true, z: -10})
     component Copy: Label {
         font.family: panel.labelFont
         font.pixelSize: 14
@@ -25,6 +30,8 @@ ColumnLayout {
     component Glass: LinuxControlMaterial {
         reducedMotion: panel.reducedMotion
         solid: true
+        backdropLayer: panel.glassSource
+        backdropTarget: panel
     }
     component Capsule: Button {
         id: cap
@@ -275,3 +282,4 @@ ColumnLayout {
         Item { Layout.fillWidth: true }
     }
 }
+

@@ -8,3 +8,4 @@ def http_url(text):
     if u.scheme not in ('http','https') or not u.hostname or u.username or u.password or '\\' in text:
         raise ValueError('Somente links HTTP(S), sem credenciais.')
     return text  # Never decode/reconstruct query or fragment.
+

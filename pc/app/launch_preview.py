@@ -11,7 +11,7 @@ import struct
 import sys
 
 ROOT=Path(__file__).resolve().parent
-REQUIRED=('integracao.py','adapter.py','Dock-Port/Dock.qml',
+REQUIRED=('integracao.py','adapter.py','Dock-Port/Dock.qml','rbglass/RBLiquidGlass.frag.qsb','rbglass/RBSoften.frag.qsb',
           'topbar/TopBar.qml','island/Island.qml',
           'monitor-fixture.json')
 QT_VERSION='6.12.0'
@@ -228,11 +228,11 @@ def preview(verify=False,seconds=90, media_fixture=False, media_native=False, me
                      bridge_factory=lambda view:BarBridge(view,actions_allowed=False))
         done.callback(bars.close)
         panel=QWidget()
-        panel.setWindowTitle('Prévia local do Dysland (não instalada)')
+        panel.setWindowTitle('Prévia local do Luma (não instalada)')
         layout=QVBoxLayout(panel)
         notice=QLabel('Prévia local: Dock, barra e Ilha.\nSem agente conectado, mídia, apps do Dock ou ações do Windows.\nTemporizadores duram apenas nesta sessão.')
         if media_native or media_read:
-            notice.setText('Previa local do Dysland. Midia do Windows ligada apenas nesta janela. Controles afetam o player selecionado. Sem agente, sem acoes do Dock e sem instalacao.')
+            notice.setText('Previa local do Luma. Midia do Windows ligada apenas nesta janela. Controles afetam o player selecionado. Sem agente, sem acoes do Dock e sem instalacao.')
         notice.setWordWrap(True)
         theme_button=QPushButton('Dock claro')
         theme_button.setCheckable(True)

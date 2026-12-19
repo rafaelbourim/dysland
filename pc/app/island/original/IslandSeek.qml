@@ -18,3 +18,4 @@ Slider {
         opacity: c.hovered || c.pressed || c.visualFocus ? 1 : .64
     }
 }
+

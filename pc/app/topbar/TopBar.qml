@@ -65,7 +65,7 @@ Item {
         for (const panel of [clockPopup, networkPopup, batteryPopup, controlCenterPopup, windowsPopup]) {
             if (panel !== target) panel.close()
         }
-        if (target.visible) {
+        if (requestedPanel === target) {
             requestedPanel = null
             target.close()
         } else {
@@ -137,23 +137,40 @@ Item {
         objectName: "controlCenterPopup"
         width: Math.max(1, Math.min(360, root.width - 16))
         padding: 8
-        onAboutToShow: controlCenterPopup.contentItem.section = 0
+        onClosed: if (root.requestedPanel !== controlCenterPopup) { centralContent.section = 0; centralStage.reveal = 0 }
         onOpened: { shellBar.refreshVolume(); shellBar.refreshDisplay() }
         enter: Transition {
-            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: root.reducedMotion ? 0 : 180; easing.type: Easing.OutCubic }
+            NumberAnimation { target: centralStage; property: "reveal"; to: 1; duration: root.reducedMotion ? 0 : 340; easing.type: Easing.InOutSine }
         }
         exit: Transition {
-            NumberAnimation { property: "opacity"; from: 1; to: 0; duration: root.reducedMotion ? 0 : 140; easing.type: Easing.InCubic }
+            NumberAnimation { target: centralStage; property: "reveal"; to: 0; duration: root.reducedMotion ? 0 : 260; easing.type: Easing.InOutSine }
         }
         // The individual modules supply their own material. No outer plate.
         background: null
         Timer { interval: 1200; repeat: true; running: controlCenterPopup.opened; onTriggered: { shellBar.refreshVolume(); shellBar.refreshDisplay() } }
-        contentItem: ControlCenter {
-            bridge: shellBar
-            mediaBridge: centralMedia
-            labelFont: barFont.name
-            reducedMotion: root.reducedMotion
-            onRequestedClose: controlCenterPopup.close()
+        contentItem: Item {
+            id: centralStage
+            property real reveal: 0
+            readonly property real panelOffset: -7 * (1 - reveal)
+            implicitWidth: centralContent.implicitWidth
+            implicitHeight: centralContent.implicitHeight
+            // Leave the native popup and the glass sampling area in place.
+            ControlCenter {
+                id: centralContent
+                objectName: "controlCenterSurface"
+                anchors.fill: parent
+                captureArea: centralStage
+                opacity: centralStage.reveal
+                scale: 0.962 + 0.038 * centralStage.reveal
+                transformOrigin: Item.TopRight
+                transform: Translate { y: centralStage.panelOffset }
+                enabled: centralStage.reveal > .85
+                bridge: shellBar
+                mediaBridge: centralMedia
+                labelFont: barFont.name
+                reducedMotion: root.reducedMotion
+                onRequestedClose: controlCenterPopup.close()
+            }
         }
     }
 
@@ -172,7 +189,7 @@ Item {
             fillMode: Image.PreserveAspectFit
         }
         Text {
-            text: root.foregroundTitle || "Dysland"
+            text: root.foregroundTitle || "Luma"
             font.family: barFont.name
             font.pixelSize: 13
             font.weight: Font.DemiBold
@@ -212,7 +229,7 @@ Item {
             visible: islandActions !== null
             Layout.preferredWidth: 31; Layout.preferredHeight: 24
             padding: 0
-            Accessible.name: islandActions && islandActions.expanded ? "Recolher Ilha Dysland" : "Abrir Ilha Dysland"
+            Accessible.name: islandActions && islandActions.expanded ? "Recolher Ilha Luma" : "Abrir Ilha Luma"
             background: Rectangle {
                 radius: 11
                 color: assistantButton.down ? "#4cffffff" : islandActions && islandActions.expanded ? "#32ffffff" :
@@ -346,3 +363,5 @@ Item {
         }
     }
 }
+
+

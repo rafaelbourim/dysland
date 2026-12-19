@@ -10,6 +10,8 @@ from PySide6.QtTest import QTest
 from integracao import Docks, Dock
 from types import SimpleNamespace
 app=QApplication([])
+from rbglass import register_glass
+register_glass()
 def factory(v):
  b=Dock(v,fixture=True);b.timer.stop();return b
 d=Docks(app,SimpleNamespace(show=lambda *a:None),persist=False,dock_factory=factory,preview_only=True)

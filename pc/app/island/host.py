@@ -3,8 +3,8 @@ import argparse
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QObject, Property, QTimer, QUrl, Signal, Slot, Qt
-from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication
+from PySide6.QtCore import QObject, Property, QTimer, QUrl, Signal, Slot, Qt, QRectF
+from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QPainterPath, QRegion
 from PySide6.QtQuick import QQuickView
 
 from .geometry import place
@@ -15,11 +15,13 @@ from .media import MediaBridge
 from .mixer_bridge import MixerBridge
 from .island_agenda import IslandAgenda
 from .windows_shelf import WindowsShelf
+from .usb_transfer import IslandUsb
 from .recorder_windows import Recorder
 from .eq_bridge import Equalizer
 from .motion_preference import reduced_motion_enabled
 
 HERE = Path(__file__).resolve().parent
+FONT = HERE.parent / "topbar" / "assets" / "InterVariable.ttf"
 
 
 class IslandState(QObject):
@@ -32,6 +34,7 @@ class IslandState(QObject):
     mixer = Property(QObject, lambda self: self._mixer, constant=True)
     agenda = Property(QObject, lambda self: self._agenda, constant=True)
     shelf = Property(QObject, lambda self: self._shelf, constant=True)
+    usb = Property(QObject, lambda self: self._usb, constant=True)
     plannerEnabled = Property(bool, lambda self: self._planner_enabled, constant=True)
     recorder = Property(QObject, lambda self: self._recorder, constant=True)
     equalizer = Property(QObject, lambda self: self._eq, constant=True)
@@ -44,9 +47,11 @@ class IslandState(QObject):
 
     def __init__(self, reduced=False, sample=False, parent=None, *, fixture=True, timer_model=None, timer_sound=None, media=False, media_fixture=None, mixer_mode="disabled", planner=None, recorder=None, eq_fixture=False, eq_folder=None):
         super().__init__(parent)
-        self._font = "Segoe UI"
+        font = QFontDatabase.addApplicationFont(str(FONT))
+        families = QFontDatabase.applicationFontFamilies(font)
+        self._font = families[0] if families else "Segoe UI"
         self._busy = self._listening = False
-        self._title = "Conversa de teste" if sample else "Dysland"
+        self._title = "Conversa de teste" if sample else "Luma"
         self._messages = ("A Ilha abre sem ligar o agente.",
                           "Esta conversa é sintética e fica só na memória.") if sample else ()
         self._reduced = reduced
@@ -57,6 +62,7 @@ class IslandState(QObject):
         self._eq=Equalizer(self,eq_folder if eq_folder is not None else planner,fixture=eq_fixture)
         self._planner_enabled = planner is not None
         self._shelf = WindowsShelf(self, Path(planner)/'shelf.json') if self._planner_enabled else None
+        self._usb = IslandUsb(self, fixture=fixture, shelf=self._shelf)
         self._agenda = IslandAgenda(self, path=Path(planner)/'context.sqlite3', autostart=False, transfers=self._shelf) if self._planner_enabled else None
         if self._planner_enabled:
             self._agenda.fileRequested.connect(self._shelf.openPath)
@@ -113,11 +119,19 @@ class IslandHost(QObject):
         self._screen = None
         self._place_timer = QTimer(self, singleShot=True, interval=0)
         self._place_timer.timeout.connect(self._place)
-        self.root.footprintWidthChanged.connect(self.queue_place)
-        self.root.footprintHeightChanged.connect(self.queue_place)
-        self.root.nativeResizingChanged.connect(self.queue_place)
-        self.root.prepareNativeMotion.connect(self._place)
-        self._held_geometry = None
+        self._shape_timer = QTimer(self, singleShot=True, interval=0)
+        self._shape_timer.timeout.connect(self._update_shape)
+        self._last_shape = None
+        self._surface = self.root.findChild(QObject, "islandSurface")
+        self._library = self.root.findChild(QObject, "islandSpotifyCompanion")
+        self._mask_enabled = self.app.platformName() == "windows"
+        # Repaint the visible region without touching native size/position.
+        for item in (self._surface, self._library):
+            if item is not None:
+                for signal in (item.xChanged, item.yChanged, item.widthChanged,
+                               item.heightChanged, item.visibleChanged):
+                    signal.connect(self._queue_shape)
+                item.radiusChanged.connect(self._queue_shape)
         self.app.primaryScreenChanged.connect(self._set_screen)
         self.app.aboutToQuit.connect(self.view.close)
         self.app.aboutToQuit.connect(self.state.controlSystem.close)
@@ -125,10 +139,12 @@ class IslandHost(QObject):
         self.app.aboutToQuit.connect(self.state.lyrics.close)
         self.app.aboutToQuit.connect(self.state.mixer.close)
         self.app.aboutToQuit.connect(self.state.recorder.close)
+        self.app.aboutToQuit.connect(self.state.usb.close)
         if self.state.agenda:
             self.app.aboutToQuit.connect(self.state.agenda.close)
         self._set_screen(self.app.primaryScreen())
         self._place()
+        self._update_shape()
         self.view.show()
 
     def _set_screen(self, screen):
@@ -156,18 +172,42 @@ class IslandHost(QObject):
         area.setTop(area.top() + shift)
         self.root.setProperty("monitorWidth", area.width())
         self.root.setProperty("monitorHeight", area.height())
-        if self.root.property("nativeResizing"):
-            prev = self._held_geometry
-            w = max(prev[2] if prev else 0, round(self.root.property("nativeMotionWidth")))
-            h = max(prev[3] if prev else 0, round(self.root.property("nativeMotionHeight")))
-            self._held_geometry = place(area.getRect(), w, h)
-            geometry = self._held_geometry
-        else:
-            self._held_geometry = None
-            geometry = place(area.getRect(), int(self.root.property("footprintWidth")),
-                             int(self.root.property("footprintHeight")))
+        geometry = place(area.getRect(), round(self.root.property("stableCanvasWidth")),
+                         round(self.root.property("stableCanvasHeight")))
         if self.view.geometry().getRect() != geometry:
             self.view.setGeometry(*geometry)
+            self._last_shape = None
+        self._queue_shape()
+
+    @Slot()
+    def _queue_shape(self):
+        if self._mask_enabled and not self._shape_timer.isActive():
+            self._shape_timer.start()
+
+    @Slot()
+    def _update_shape(self):
+        if not self._mask_enabled:
+            return
+        region = QRegion()
+        for item in (self._surface, self._library):
+            if item is None or not item.isVisible() and self.view.isVisible():
+                continue
+            # In Qt, a child isn't effective-visible before its window is shown.
+            if item is self._library and float(self.root.property("libraryReveal") or 0) <= .001:
+                continue
+            x, y, w, h = (float(item.property(k)) for k in ("x", "y", "width", "height"))
+            if w <= 0 or h <= 0:
+                continue
+            r = min(float(item.property("radius") or 0), w / 2, h / 2)
+            path = QPainterPath()
+            # One pixel protects the antialiased outer stroke.
+            path.addRoundedRect(QRectF(x - 1, y - 1, w + 2, h + 2), r + 1, r + 1)
+            region = region.united(QRegion(path.toFillPolygon().toPolygon()))
+        if region.isEmpty():
+            region = QRegion(0, 0, 1, 1)
+        if self._last_shape != region:
+            self.view.setMask(region)
+            self._last_shape = region
 
 
 def main():

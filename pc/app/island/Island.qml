@@ -28,7 +28,7 @@ FocusScope {
     readonly property bool pageMoving: pagePhase !== ""
     readonly property bool timerPage: activePage === "timers"
     readonly property bool mediaPage: activePage === "media" || lyricsPanelOpen || mixerOpen
-    readonly property string plannerPage: ["agenda","shelf","recorder","eq"].indexOf(activePage)>=0 ? activePage : ""
+    readonly property string plannerPage: ["agenda","shelf","usb","recorder","eq"].indexOf(activePage)>=0 ? activePage : ""
     readonly property bool mixerOpen: activePage === "mixer"
     readonly property bool lyricsPanelOpen: activePage === "lyrics"
     readonly property bool lyricsEngaged: lyricsPanelOpen && mediaPage && !mixerOpen && libraryReveal < .05 && islandWidth >= 500
@@ -151,9 +151,9 @@ FocusScope {
     readonly property real adaptiveHeader: conversationSurfaceWidth < 375 ? 14 : 24
     readonly property real conversationSurfaceWidth: Math.min(mediaPage && lyricsPanelOpen ? 740 : 680, Math.max(1, monitorWidth - 20))
     readonly property real standardIslandHeight: Math.min(620, monitorHeight)
-    readonly property real conversationChromeHeight: 124 + composer.implicitHeight
+    readonly property real conversationChromeHeight: 135 + composer.implicitHeight
     readonly property real desiredSurfaceHeight: Math.max(44, Math.min(standardIslandHeight - 28,
-                      Math.max(plannerPage === "agenda" ? agendaPanel.preferredHeight + 64 : plannerPage === "shelf" ? 372 : plannerPage === "recorder" ? 368 : plannerPage === "eq" ? 422 : mediaPage ? (mixerOpen ? 333 : lyricsPanelOpen ? 352 : 268) : timerPage ? 334 : 190, conversationChromeHeight + history.contentHeight)))
+                      Math.max(plannerPage === "agenda" ? agendaPanel.preferredHeight + 64 : (plannerPage === "shelf" || plannerPage === "usb") ? 372 : plannerPage === "recorder" ? 368 : plannerPage === "eq" ? 422 : mediaPage ? (mixerOpen ? 333 : lyricsPanelOpen ? 352 : 268) : timerPage ? 334 : 190, conversationChromeHeight + history.contentHeight)))
     property real expandedWidth: conversationSurfaceWidth
     property real conversationSurfaceHeight: desiredSurfaceHeight
     Behavior on expandedWidth {
@@ -178,6 +178,9 @@ FocusScope {
          pageMoving ? standardIslandHeight : (moving || sectionSizing) ? Math.max(compactDecisionHeight, desiredSurfaceHeight, conversationSurfaceHeight) : compactDecisionHeight) + 14))
     readonly property real footprintWidth: Math.ceil(islandWidth + librarySpace)
     readonly property real footprintHeight: Math.ceil(islandHeight + 10)
+    // The native canvas does not resize or recenter while QML changes size.
+    readonly property real stableCanvasWidth: Math.min(monitorWidth, Math.max(740, 2*(libraryW + libraryGap) + 740) + 24)
+    readonly property real stableCanvasHeight: Math.min(monitorHeight, standardIslandHeight + 12)
     implicitWidth: footprintWidth
     implicitHeight: footprintHeight
 
@@ -239,6 +242,10 @@ FocusScope {
         onFinished: agent.finishPageFade()
     }
     function showPlanner(page) {
+        if (page === "usb") {
+            if (luma.usb.available) goTo(page)
+            return
+        }
         if (page === "eq" ? !luma.equalizer.available : page === "recorder" ? !luma.recorder.available : (!luma.plannerEnabled || (page !== "agenda" && page !== "shelf"))) return
         if (page === "agenda") luma.agenda.refresh()
         if (page === "eq") luma.equalizer.refresh()
@@ -317,7 +324,8 @@ FocusScope {
 
     IslandSurface {
         id: surface; objectName: "islandSurface"
-        x: (agent.width-width+agent.librarySpace)/2; y: 10
+        // Keep the island centered; shift only as much as needed to fit the companion on narrow screens.
+        x: Math.max((agent.width-width)/2, agent.librarySpace); y: 10
         width: agent.islandWidth; height: agent.islandHeight
         radius: agent.islandRadius
         Item {
@@ -329,7 +337,7 @@ FocusScope {
                 readonly property real headerX: (body.width-width)/2
                 readonly property real headerY: 9 + 15*agent.travelProgress
                 readonly property real targetX: agent.mediaPage && !agent.mixerOpen ? (body.width-width)/2 : agent.adaptiveHeader + (48-width)/2
-                readonly property real targetY: agent.mediaPage && !agent.mixerOpen ? 15 : 51 + (34-height)/2
+                readonly property real targetY: agent.mediaPage && !agent.mixerOpen ? 15 : conversation.y + header.y + (34-height)/2
                 x: IslandMotion.mix(headerX, targetX, dock)
                 y: IslandMotion.mix(headerY, targetY, dock)
                 Behavior on x { enabled: agent.pageMoving && !agent.moving && !luma.reducedMotion; NumberAnimation { duration: 205; easing.type: Easing.OutCubic } }
@@ -349,7 +357,7 @@ FocusScope {
                 cursorShape: Qt.PointingHandCursor
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Button
-                Accessible.name: "Abrir conversa com Dysland"
+                Accessible.name: "Abrir conversa com Luma"
                 Accessible.onPressAction: agent.showConversation()
                 onClicked: agent.showConversation()
                 Keys.onReturnPressed: agent.showConversation()
@@ -572,6 +580,24 @@ FocusScope {
                 opacity: agent.panelFade
                 enabled: agent.routeInteractive && agent.panelFade>=.95
             }
+            IslandActionButton {
+                objectName: "openIslandUsbDirect"
+                x: Math.max(0, body.width-width-18); y: 17; z: 10
+                symbol: "tablet"; label: "Transferências do Galaxy"
+                visible: luma.usb.available && agent.islandExpanded &&
+                         agent.plannerPage !== "usb" && agent.pageOpacity > .95
+                enabled: visible && agent.routeInteractive
+                onClicked: agent.showPlanner("usb")
+            }
+            WindowsUsbPanel {
+                id: usbPanel
+                objectName: "islandUsbDirectPanel"
+                x: 18; y: 72; width: Math.max(1,parent.width-36); height: Math.max(1,parent.height-86)
+                bridge: luma.usb; shelf: luma.shelf; uiFont: luma.fontFamily; reducedMotion: luma.reducedMotion
+                visible: agent.plannerPage === "usb" && agent.panelFade>.001
+                opacity: agent.panelFade
+                enabled: agent.routeInteractive && agent.panelFade>=.95
+            }
             WindowsShelfPanel {
                 id: shelfPanel
                 objectName: "islandWindowsShelf"
@@ -592,17 +618,9 @@ FocusScope {
                 enabled: agent.routeInteractive && agent.contentFade >= .95
                 opacity: agent.contentFade
                 transform: Translate { y: (1-agent.fadeBetween(.44,.95))*8 + agent.transitionSlide }
-                Item { Layout.preferredHeight: 24 }
                 RowLayout {
-                    id: header; objectName: "islandAgentToolbar"
-                    Layout.fillWidth: true; Layout.preferredHeight: 36; spacing: 8
-                    Item { id: slot; objectName: "conversationEyesSlot"; Layout.preferredWidth: 48; Layout.preferredHeight: 34 }
-                    Text {
-                        Layout.leftMargin: 6; Layout.fillWidth: true; Layout.minimumWidth: 0
-                        text: agent.plannerPage === "agenda" ? "Agenda" : agent.plannerPage === "shelf" ? "Arquivos" : agent.plannerPage === "recorder" ? "Gravador" : agent.plannerPage === "eq" ? "Equalizador" : agent.mediaPage ? "Mídia" : agent.timerPage ? "Temporizadores" : luma.conversationTitle; textFormat: Text.PlainText; elide: Text.ElideRight
-                        color: IslandPalette.ink; font.family: luma.fontFamily
-                        font.pixelSize: 16; font.weight: Font.DemiBold
-                    }
+                    id: expandedControls; objectName: "islandExpandedControls"
+                    Layout.fillWidth: true; Layout.preferredHeight: 32; spacing: agent.monitorWidth < 385 ? 3 : 6
                     IslandActionButton {
                         id: timerLaunch; objectName: "openIslandTimers"
                         visible: !agent.plannerPage && !agent.timerPage && !agent.mediaPage; symbol: "timer"; label: "Temporizadores"
@@ -662,6 +680,18 @@ FocusScope {
                     IslandActionButton {
                         objectName: "foldIsland"; symbol: "close"; label: "Recolher Ilha"
                         onClicked: agent.setExpanded(false)
+                    }
+                    Item { Layout.fillWidth: true; Layout.minimumWidth: 0 }
+                }
+                RowLayout {
+                    id: header; objectName: "islandAgentToolbar"
+                    Layout.fillWidth: true; Layout.preferredHeight: 36; spacing: 8
+                    Item { id: slot; objectName: "conversationEyesSlot"; Layout.preferredWidth: 48; Layout.preferredHeight: 34 }
+                    Text {
+                        Layout.leftMargin: 6; Layout.fillWidth: true; Layout.minimumWidth: 0
+                        text: agent.plannerPage === "usb" ? "" : agent.plannerPage === "agenda" ? "Agenda" : agent.plannerPage === "shelf" ? "Arquivos" : agent.plannerPage === "recorder" ? "Gravador" : agent.plannerPage === "eq" ? "Equalizador" : agent.mediaPage ? "Mídia" : agent.timerPage ? "Temporizadores" : luma.conversationTitle; textFormat: Text.PlainText; elide: Text.ElideRight
+                        color: IslandPalette.ink; font.family: luma.fontFamily
+                        font.pixelSize: 16; font.weight: Font.DemiBold
                     }
                 }
                 IslandTimers {
@@ -794,9 +824,9 @@ FocusScope {
         }
     }
     Row {
-        id: mediaHeader
+        id: mediaHeader; objectName: "islandMediaToolbar"
         z: 7
-        x: surface.x + surface.width - width - 22
+        x: surface.x + agent.adaptiveHeader
         y: surface.y + 12 + (1-agent.mediaFade)*5
         spacing: 6
         visible: agent.mediaPage && !agent.mixerOpen && agent.mediaFade>.001

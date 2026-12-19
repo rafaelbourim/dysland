@@ -65,3 +65,4 @@ def register():
     if not _registered:
         qmlRegisterType(ArtworkItem,"Luma.Media",1,0,"Artwork")
         _registered=True
+

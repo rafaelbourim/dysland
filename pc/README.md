@@ -1,6 +1,6 @@
 # Dysland PC
 
-Ambiente de desktop para Windows com Ilha, Dock e barra superior. É a continuação do Luma Desktop, agora com o nome público Dysland PC. O [Dysland Tablet](https://github.com/rafaelbourim/dysland) é um projeto separado. Este clone não instala, captura nem transmite para o Galaxy.
+Ambiente de desktop para Windows com Ilha, Dock e barra superior. É a continuação do Luma Desktop, agora com o nome público Dysland PC. O [Dysland Tablet](../tablet/README.md) vive no mesmo repositório, em uma pasta separada. A instalação do PC é independente e não ativa a transmissão para o Galaxy automaticamente.
 
 ## Capturas
 
@@ -20,7 +20,7 @@ Interface renderizada pelo **Dysland PC** com dados simulados. Nenhuma janela da
 
 ## Linha base
 
-**2026.12.14** identifica a instalação Windows consolidada com correções locais da noite de 14/12, horário de Brasília. Não representa um histórico de versões publicadas. O clone não inclui dados do usuário, drivers, runtimes, prompts, Lousa, wallpaper nem servidor de Monitor USB.
+**2026.12.19** atualiza o código do PC com o vidro estabilizado do Dock, ações no menu de contexto e a interface de transferências USB. O clone não inclui dados do usuário, drivers, runtimes, prompts, Lousa, wallpaper nem servidor de Monitor USB.
 
 | Componente | O que está nesta base |
 |---|---|
@@ -80,4 +80,4 @@ Consulte [versões e compatibilidade](docs/VERSOES.md) para saber onde entra cad
 
 ## Componentes e licença
 
-A interface usa Segoe UI do próprio Windows. Qt/PySide6 e WinRT são instalados separadamente, via pip, sob as licenças dos respectivos projetos. Este clone usa o material de vidro em QML; o shader de transição da capa vem acompanhado da fonte GLSL. Não distribui Inter, binários do Qt ou o shader de vidro sem fonte rastreada. O código próprio do Dysland PC é distribuído sob a [licença MIT](LICENSE).
+A interface usa Segoe UI do próprio Windows. Qt/PySide6 e WinRT são instalados separadamente, via pip, sob as licenças dos respectivos projetos. Este clone usa o material de vidro em QML; o shader de transição da capa vem acompanhado da fonte GLSL. Não distribui Inter ou binários do Qt. O vidro do Dock inclui os shaders e fontes GLSL em app/rbglass, sob MIT. O código próprio do Dysland PC é distribuído sob a [licença MIT](LICENSE).

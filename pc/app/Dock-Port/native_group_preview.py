@@ -68,7 +68,7 @@ class GroupPreview(QWidget):
         super().__init__(None,Qt.WindowType.Tool|Qt.WindowType.FramelessWindowHint|
           Qt.WindowType.WindowStaysOnTopHint|Qt.WindowType.WindowDoesNotAcceptFocus|
           (Qt.WindowType.WindowTransparentForInput if card_action is None else Qt.WindowType.Widget))
-        self.setWindowTitle("Dysland | Miniaturas do grupo")
+        self.setWindowTitle("Luma | Miniaturas do grupo")
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setStyleSheet("background:#18212a;border:1px solid #527083")
         self.backend=backend or DwmBackend()

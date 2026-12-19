@@ -52,7 +52,7 @@ class RateLimited(Exception):
 def fetch(path,query):
     conn=http.client.HTTPSConnection('lrclib.net',timeout=5)
     try:
-        conn.request('GET',path+'?'+urlencode(query),headers={'Accept':'application/json','User-Agent':'DyslandPC/2026.12.14 (local media display)'})
+        conn.request('GET',path+'?'+urlencode(query),headers={'Accept':'application/json','User-Agent':'Luma/1.0 (http://127.0.0.1:18744/; personal local media display)'})
         response=conn.getresponse()
         if response.status==404:return None
         if response.status==429:
@@ -91,3 +91,4 @@ def lookup(query):
     if isinstance(plain,str) and plain.strip() and len(plain.encode())<=30000:
         return dict(base,state='plain',message='Letra dispon├¡vel sem sincroniza├º├úo ┬À LRCLIB',plain=plain.strip())
     return dict(base,state='missing',message='Esta grava├º├úo ainda n├úo tem letra dispon├¡vel.')
+

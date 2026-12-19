@@ -47,6 +47,23 @@ Item {
         }
     }
     readonly property var rows: dockBridge.windows
+    ListModel { id: stableRows }
+    function reconcileRows() {
+        // Keep the same delegate when window focus, icon or title changes.
+        const desired = rows.map(row => String(row.id))
+        const present = new Set(desired)
+        for (let i = stableRows.count - 1; i >= 0; --i)
+            if (!present.has(stableRows.get(i).rowKey)) stableRows.remove(i)
+        for (let i = 0; i < desired.length; ++i) {
+            let from = i
+            while (from < stableRows.count && stableRows.get(from).rowKey !== desired[i]) ++from
+            if (from === stableRows.count) stableRows.insert(i, {rowKey: desired[i]})
+            else if (from !== i) stableRows.move(from,i,1)
+        }
+    }
+    onRowsChanged: reconcileRows()
+    Component.onCompleted: reconcileRows()
+
     // One coordinated spring drives plate, offsets and scales. Fixed hit targets
     // keep hovering stable when the artwork translates beneath the pointer.
     property var hoverPointerSpring: Motion.spring(0)
@@ -93,8 +110,8 @@ Item {
         anchors.bottomMargin: 6
         width: Math.min(parent.width - 8, (root.rows.length * 48 + 32) * root.targets.plateScale)
         height: 50
-        // Match the Linux fallback until a verified live backdrop is available.
-        liquid: false
+        // Keep the coating stable while the native backdrop becomes available.
+        reducedMotion: root.reducedMotion
         lightAppearance: root.lightAppearance
     }
     Flickable {
@@ -113,11 +130,13 @@ Item {
             onXChanged: if (tracker.hovered) root.updateHoverField()
             Repeater {
                 id: dockRows
-                model: root.rows
+                model: stableRows
                 delegate: DockAction {
                     id: key
                     objectName: 'dockRow-'+modelData.id
-                    required property var modelData
+                    required property string rowKey
+                    readonly property var modelData: root.rows.find(row => String(row.id) === rowKey)
+                        || ({id: rowKey, title: "", icon: "", running: false, active: false, pinnable: false, pinned: false})
                     required property int index
                     width: 48; height: 48
                     Accessible.name: modelData.title
@@ -131,7 +150,12 @@ Item {
                     function showContext() {
                         dockBridge.closePreview()
                         pinMenu.frozenRows = dockBridge.contextRows(key.modelData.id)
-                        if (key.modelData.pinnable || pinMenu.frozenRows.length) {
+                        if (key.modelData.id === "files") {
+                            root.dismissContext()
+                            desktopMenu.rows = dockBridge.desktopRows()
+                            root.activeContext = desktopMenu
+                            desktopMenu.popup()
+                        } else if (key.modelData.pinnable || pinMenu.frozenRows.length || dockBridge.hasAppActions(key.modelData.id)) {
                             root.dismissContext()
                             pinMenu.epoch=root.contextEpoch
                             root.activeContext=pinMenu
@@ -165,8 +189,68 @@ Item {
                         }
                     }
                     Menu {
+                        id: desktopMenu
+                        objectName: "dockDesktopMenu"
+                        property var rows: []
+                        popupType: Popup.Window
+                        onClosed: if (root.activeContext===desktopMenu) root.activeContext=null
+                        MenuItem {
+                            text: "Abrir Área de Trabalho"
+                            onTriggered: dockBridge.desktopAction("folder", "")
+                        }
+                        Menu {
+                            id: desktopItems
+                            title: "Itens da Área de Trabalho"
+                            enabled: desktopMenu.rows.length > 0
+                            Instantiator {
+                                model: desktopMenu.rows
+                                delegate: Menu {
+                                    id: desktopItemMenu
+                                    required property var modelData
+                                    title: modelData.title
+                                    MenuItem {
+                                        text: "Abrir"
+                                        onTriggered: dockBridge.desktopAction("open", desktopItemMenu.modelData.name)
+                                    }
+                                    MenuItem {
+                                        text: "Propriedades"
+                                        onTriggered: dockBridge.desktopAction("properties", desktopItemMenu.modelData.name)
+                                    }
+                                    MenuItem {
+                                        text: "Mostrar no Explorador"
+                                        onTriggered: dockBridge.desktopAction("reveal", desktopItemMenu.modelData.name)
+                                    }
+                                    MenuItem {
+                                        text: "Copiar caminho"
+                                        onTriggered: dockBridge.desktopAction("copy", desktopItemMenu.modelData.name)
+                                    }
+                                }
+                                onObjectAdded: (index, item) => desktopItems.insertMenu(index, item)
+                                onObjectRemoved: (index, item) => desktopItems.removeMenu(item)
+                            }
+                        }
+                        MenuSeparator {}
+                        MenuItem {
+                            text: "Configurações de tela"
+                            onTriggered: dockBridge.desktopAction("display", "")
+                        }
+                        MenuItem {
+                            text: "Personalizar"
+                            onTriggered: dockBridge.desktopAction("personalize", "")
+                        }
+                        MenuItem {
+                            text: "Som"
+                            onTriggered: dockBridge.desktopAction("sound", "")
+                        }
+                        MenuItem {
+                            text: "Barra de tarefas"
+                            onTriggered: dockBridge.desktopAction("taskbar", "")
+                        }
+                    }
+                    Menu {
                         id: pinMenu
                         objectName: "dockContextMenu"
+                        readonly property bool fileActions: dockBridge.hasAppActions(key.modelData.id)
                         property var frozenRows: []
                         property int epoch: -1
                         function stillCurrent() { return root.activeContext === pinMenu && epoch === root.contextEpoch }
@@ -177,6 +261,30 @@ Item {
                             height: visible ? implicitHeight : 0
                             text: key.modelData.pinned ? "Desafixar do Dock" : "Fixar no Dock"
                             onTriggered: { if (pinMenu.stillCurrent()) dockBridge.togglePin(key.modelData.id) }
+                        }
+                        MenuItem {
+                            visible: pinMenu.fileActions
+                            height: visible ? implicitHeight : 0
+                            text: "Abrir aplicativo"
+                            onTriggered: if (pinMenu.stillCurrent()) dockBridge.appMenuAction(key.modelData.id,"new")
+                        }
+                        MenuItem {
+                            visible: pinMenu.fileActions
+                            height: visible ? implicitHeight : 0
+                            text: "Abrir local do arquivo"
+                            onTriggered: if (pinMenu.stillCurrent()) dockBridge.appMenuAction(key.modelData.id,"reveal")
+                        }
+                        MenuItem {
+                            visible: pinMenu.fileActions
+                            height: visible ? implicitHeight : 0
+                            text: "Copiar caminho"
+                            onTriggered: if (pinMenu.stillCurrent()) dockBridge.appMenuAction(key.modelData.id,"copy")
+                        }
+                        MenuItem {
+                            visible: pinMenu.fileActions
+                            height: visible ? implicitHeight : 0
+                            text: "Propriedades"
+                            onTriggered: if (pinMenu.stillCurrent()) dockBridge.appMenuAction(key.modelData.id,"properties")
                         }
                         Instantiator {
                             model: pinMenu.frozenRows

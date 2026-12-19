@@ -85,3 +85,4 @@ class LyricsBridge(QObject):
         self._cache.move_to_end(key)
         while len(self._cache)>24:self._cache.popitem(last=False)
         if self._open:self._sync()
+

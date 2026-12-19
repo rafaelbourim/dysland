@@ -13,3 +13,4 @@ TextField {
         border.width: c.activeFocus ? 1 : 0; border.color: P.focus
     }
 }
+

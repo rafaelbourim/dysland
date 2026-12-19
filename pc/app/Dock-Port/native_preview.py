@@ -28,7 +28,7 @@ class Preview(QWidget):
         super().__init__(None,Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint |
             Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus |
             Qt.WindowType.WindowTransparentForInput)
-        self.setWindowTitle('Dysland | Janela em miniatura')
+        self.setWindowTitle('Luma | Janela em miniatura')
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setStyleSheet('background:#18212a;border:1px solid #527083')
         self.thumb=None

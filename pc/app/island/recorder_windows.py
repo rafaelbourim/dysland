@@ -34,7 +34,7 @@ class Recorder(QObject):
     running=Property(bool,lambda s:s.phase=='recording',notify=changed)
     state=Property(str,lambda s:s.phase,notify=changed)
     status=Property(str,lambda s:s._message,notify=changed)
-
+    
     @Slot(result=bool)
     def start(self):
         if not self.available or self._file is not None or self.active:

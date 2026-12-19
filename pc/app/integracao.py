@@ -130,7 +130,7 @@ class Docks:
         self.group_previews={}
         self.shelf_anim={}
         self.shelf_rest={}
-        self.pins=Pins(Path(os.environ.get("LOCALAPPDATA", Path.home()))/"DyslandPC"/"dock-pins.json") if persist else None
+        self.pins=Pins(ROOT/"dock-pins.json") if persist else None
         self.items=[]
         self.screens=screens or app.screens
         self.work_area=work_area or (lambda screen: screen.availableGeometry())
@@ -169,7 +169,7 @@ class Docks:
 
     def create_dock(self,screen):
         view=QQuickView()
-        view.setTitle('Dysland Dock | integração')
+        view.setTitle('Luma Dock | integração')
         view.setFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
         view.setScreen(screen)
         view.setColor(QColor('transparent'))
@@ -505,7 +505,7 @@ def main():
         policy=None
         if not args.smoke:
             policy=ForegroundPolicy(app,bars,docks,island)
-            island.view.setTitle('Dysland Ilha | bancada de integração')
+            island.view.setTitle('Luma Ilha | bancada de integração')
         try:
             if args.smoke:
                 def run_smoke():

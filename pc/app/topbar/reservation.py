@@ -18,7 +18,7 @@ class TopReservations(QAbstractNativeEventFilter):
         self.send.restype=c.c_size_t
         reg=c.WinDLL("user32").RegisterWindowMessageW
         reg.argtypes=(w.LPCWSTR,);reg.restype=w.UINT
-        self.message=reg("DyslandPC.TopBar.AppBar.Callback.v1")
+        self.message=reg("Luma.TopBar.AppBar.Callback.v1")
         self.shell_restarted=reg("TaskbarCreated")
         self.timer=QTimer(parent,interval=0,singleShot=True)
         self.timer.timeout.connect(self.refresh)

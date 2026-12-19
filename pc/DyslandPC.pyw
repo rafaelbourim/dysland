@@ -26,6 +26,8 @@ def main(probe=False):
     if not probe and not unlocked_desktop():
         return 3
     app=QApplication([])
+    from rbglass import register_glass
+    register_glass()
     app.setApplicationName('Dysland PC')
     app.setQuitOnLastWindowClosed(False)
     with ExitStack() as close:

@@ -33,7 +33,7 @@ class TimerBridge(QObject):
         storage_message = ""
         if model is None and not fixture and sys.platform == "win32":
             root = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericDataLocation))
-            folder = root / "Dysland PC" / "Gravacoes"
+            folder = root / "Luma" / "Windows" / "Island"
             try:
                 folder.mkdir(parents=True, exist_ok=True)
                 lock = QLockFile(str(folder / "timers.lock"))

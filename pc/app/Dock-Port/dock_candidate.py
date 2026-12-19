@@ -1,4 +1,4 @@
-"""Candidate using the original Dysland Dock assets with a Windows task adapter."""
+"""Candidate using the original Luma Dock assets with a Windows task adapter."""
 import argparse
 import ctypes as c
 from hashlib import blake2s
@@ -16,8 +16,10 @@ from PySide6.QtWidgets import QApplication, QFileIconProvider, QWidget
 ROOT=Path(__file__).resolve().parent
 from adapter import activate, active, bind, snapshot
 from pins import Pins, valid_path
+from vitrine_pin import shortcut_icon
 from activation_group import grouped_rows,current_target,identity_key
 from app_identity import native_app_id
+from desktop_actions import entries as desktop_entries, desktop_item, shell_action, show_folder, SETTINGS
 
 kernel=c.WinDLL('kernel32',use_last_error=True)
 open_process=bind(kernel,'OpenProcess',w.HANDLE,w.DWORD,w.BOOL,w.DWORD)
@@ -109,10 +111,12 @@ class Dock(QObject):
     preview_navigation=Signal(str,str)
     group_preview_requested=Signal(list,int,int)
 
-    def __init__(self,parent=None,pins=None,*,fixture=False,window_action=None):
+    def __init__(self,parent=None,pins=None,vitrine_pin=None,*,fixture=False,window_action=None):
         super().__init__(parent)
         self.icons=QFileIconProvider()
         self.pins=pins
+        self.vitrine_pin=vitrine_pin
+        self.vitrine_icon=encode(shortcut_icon()) if vitrine_pin and vitrine_pin.app else ''
         self.fixture=fixture
         self.window_action=window_action
         self.card_keys=None
@@ -190,7 +194,10 @@ class Dock(QObject):
             kept.append(dict(id=ident,title=saved['title'],icon=self.icon(path),
                              running=False,active=False,pinnable=True,pinned=True))
         self.path_by_id=paths
-        rows=[pinned('start','Menu Iniciar','windows-start.svg'),pinned('files','Explorador','explorer-luma.svg'),pinned('apps','Aplicativos','apps-original.svg'),pinned('search','Buscar no Dysland','search-original.svg')]
+        rows=[pinned('start','Menu Iniciar','windows-start.svg'),pinned('files','Explorador','explorer-luma.svg'),pinned('apps','Aplicativos','apps-original.svg'),pinned('search','Buscar no Luma','search-original.svg')]
+        if self.vitrine_pin and self.vitrine_pin.enabled and self.vitrine_pin.app:
+            rows.append(dict(id='app:vitrine-local-whatsapp',title='Vitrine Local - WhatsApp',
+                icon=self.vitrine_icon or self.icon(self.vitrine_pin.app.shortcut),running=False,active=False,pinnable=True,pinned=True))
         rows+=kept+running+[pinned('downloads','Downloads','downloads-original.svg')]
         if self.rows!=rows:
             self.rows=rows
@@ -198,10 +205,73 @@ class Dock(QObject):
 
     @Slot(str)
     def togglePin(self,identity):
+        if identity=='app:vitrine-local-whatsapp':
+            if self.vitrine_pin and self.vitrine_pin.set_enabled(False):self.refresh()
+            return
         path=self.path_by_id.get(identity)
         row=next((r for r in self.rows if r['id']==identity and r['pinnable']),None)
         if self.pins and path and row and self.pins.toggle(path,Path(path).stem):
             self.refresh()
+
+    @Slot(result="QVariantList")
+    def desktopRows(self):
+        return desktop_entries()
+
+    @Slot(str,str,result=bool)
+    def desktopAction(self, action, name=""):
+        if self.fixture:
+            return False
+        if action=="folder":
+            return show_folder()
+        if action in SETTINGS:
+            return shell_action(SETTINGS[action])
+        path=desktop_item(name)
+        if path is None:
+            return False
+        if action=="reveal":
+            return show_folder(path)
+        if action=="copy":
+            QApplication.clipboard().setText(str(path))
+            return True
+        if action=="open":
+            return shell_action(path)
+        if action=="properties":
+            return shell_action(path,"properties")
+        return False
+
+    def app_menu_path(self, identity):
+        ids=self.menu_members(identity) or (identity,)
+        paths={self.path_by_id.get(key,'') for key in ids}
+        paths.discard('')
+        if len(paths)!=1:
+            return None
+        raw=next(iter(paths))
+        return Path(raw) if (valid_path(raw) and
+                             drive_type(os.path.splitdrive(raw)[0]+'\\')==3 and
+                             Path(raw).is_file()) else None
+
+    @Slot(str,result=bool)
+    def hasAppActions(self, identity):
+        return self.app_menu_path(identity) is not None
+
+    @Slot(str,str,result=bool)
+    def appMenuAction(self,identity,action):
+        if self.fixture:
+            return False
+        self.refresh()
+        path=self.app_menu_path(identity)
+        if path is None:
+            return False
+        if action=="properties":
+            return shell_action(path,"properties")
+        if action=="reveal":
+            return show_folder(path)
+        if action=="copy":
+            QApplication.clipboard().setText(str(path))
+            return True
+        if action=="new":
+            return shell_action(path)
+        return False
 
     def menu_members(self,identity):
         group=self.group_members.get(identity)
@@ -258,6 +328,8 @@ class Dock(QObject):
 
     @Slot(str,result=bool)
     def openWindow(self,identity):
+        if identity=='app:vitrine-local-whatsapp':
+            return bool(self.vitrine_pin and self.vitrine_pin.activate())
         if identity.startswith('group:') and not self.fixture:
             # The member list is resolved again at click time, like the original.
             self.refresh()
@@ -310,7 +382,7 @@ def main():
     from native_group_preview import GroupPreview
     bridge=Dock(app)
     view=QQuickView()
-    view.setTitle('Dysland Dock - teste do port')
+    view.setTitle('Luma Dock - teste do port')
     view.setColor(QColor('transparent'))
     view.setFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
     view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
