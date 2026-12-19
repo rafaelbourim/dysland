@@ -1,0 +1,4 @@
+<resources>
+  <string name="muse_indicator_title">Dysland: indicador do Muse</string>
+  <string name="muse_indicator_description">Opcional. Detecta se a janela do Muse está aberta para animar a ilha. Não grava áudio, não lê textos e não envia dados.</string>
+</resources>
