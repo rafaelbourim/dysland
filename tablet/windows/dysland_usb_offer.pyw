@@ -53,4 +53,6 @@ def run():
     return 0
 
 if __name__=='__main__':
-    sys.exit(run())
+    if sys.argv[1:]:raise SystemExit("No arguments expected")
+    from runpy import run_path
+    run_path(str(ROOT/'gpu'/'dysland_usb_startup_production.pyw'),run_name='__main__')
