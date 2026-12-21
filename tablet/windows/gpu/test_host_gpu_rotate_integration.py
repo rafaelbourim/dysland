@@ -58,4 +58,44 @@ class NATIVE_Fixture(unittest.TestCase):
            isolated_pilot=N(after_auth=auth),owned_factory=no_gdi)
   self.assertEqual(n,1);self.assertEqual(seen,[0,1,0]);self.assertEqual(transport.sent.count(VIDEO),3)
   self.assertEqual(events[-1],("restore",))
+ def test_direct_authenticated_native_portrait_from_boot(self):
+  from active_session import fit_capture
+  from gpu_orientation_contract import select_gpu_profile
+  boot=N(target=(1,2,3),mode=(1920,1080,4,2500,0,1,1))
+  portrait=N(target=boot.target,mode=(1200,1920,4,2500,0,2,1))
+  wire=T(mode=1); called=[]; events=[]
+  def rotate(axis):
+   self.assertEqual(axis,1);events.append("portrait_bound");return portrait
+  def gpu(**kw):
+   g=fit_capture(kw["expected"].mode)
+   self.assertEqual(select_gpu_profile(kw["axis"],kw["expected"].mode)[1],(g.width,g.height))
+   self.assertEqual((g.width,g.height),(1200,1920))
+   self.assertIs(kw["tls"],wire)
+   self.assertIs(kw["expected"],portrait)
+   self.assertEqual(kw["axis"],1)
+   self.assertIsNone(kw["switch_deadline"])
+   called.append(kw["expected"])
+   return 1
+  def no_gdi(*_):self.fail("unexpected GDI")
+  with patch("normal_59713_host.discovery",return_value=portrait):
+   n=stream(wire,A(),b"x"*16,no_gdi,None,stable_capture=True,overlap_offer=boot,
+    orientation_factory=lambda:N(rotate=rotate,stable=lambda:True,restore=lambda:events.append("restored")),
+    owned_factory=no_gdi,isolated_pilot=N(after_auth=gpu))
+  self.assertEqual(n,1)
+  self.assertEqual(called,[portrait])
+  self.assertEqual(events,["portrait_bound","restored"])
+ def test_existing_setup_registers_gpu_without_extra_arguments(self):
+  import runpy
+  window=here.parent
+  entry=window/"dysland_usb_offer.pyw"
+  setup=(window/"setup.ps1").read_text(encoding="utf-8-sig")
+  self.assertIn("'dysland_usb_offer.pyw'",setup)
+  self.assertIn("$argsText='-B",setup)
+  invoke=runpy.run_path
+  with patch("runpy.run_path") as child,patch.object(sys,"argv",[str(entry)]):
+   invoke(str(entry),run_name="__main__")
+  child.assert_called_once_with(str(here/"dysland_usb_startup_production.pyw"),run_name="__main__")
+  with patch("runpy.run_path") as child,patch.object(sys,"argv",[str(entry),"unexpected"]):
+   with self.assertRaises(SystemExit):invoke(str(entry),run_name="__main__")
+  child.assert_not_called()
 if __name__=="__main__":unittest.main()
