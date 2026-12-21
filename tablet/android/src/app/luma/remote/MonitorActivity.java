@@ -287,8 +287,13 @@ public final class MonitorActivity extends Activity implements SurfaceHolder.Cal
                     pointerSwitch.setVisibility(wire.usbMode?View.GONE:View.VISIBLE);zoomSwitch.setVisibility(View.VISIBLE);
                 }
             }),
-                    (width,height)->ui(generation,()->{w=width;h=height;fit();}),(pts,nanos)->{if(active&&epoch==generation)com.bourim.lumapad.ConnectionIslandStatus.rendered(this,pts,nanos);})){
-                wire.run(decoder::video);
+                    (width,height)->ui(generation,()->{w=width;h=height;fit();}),(pts,nanos)->{if(active&&epoch==generation)com.bourim.lumapad.ConnectionIslandStatus.rendered(this,pts,nanos);},wire.usbMode)){
+                wire.run(new MonitorSession.Receiver(){
+                    @Override public boolean video(MonitorWire.Packet packet)throws java.io.IOException{
+                        return decoder.video(packet);
+                    }
+                    @Override public void heartbeat()throws java.io.IOException{decoder.heartbeat();}
+                });
             }catch(Exception failure){
                 ui(generation,()->{if(offeredUsb&&!videoReady&&usbWaitUntil>android.os.SystemClock.elapsedRealtime()){stop("Aguardando o PC…",false);usbHandler.post(usbStep);}else stop(wire.usbMode ? "Monitor USB indisponível. Confira o cabo e tente de novo pela Ilha." : "Sem vídeo. Confira a rede e o Monitor do Dysland no PC.");});
             }finally{wire.close();}

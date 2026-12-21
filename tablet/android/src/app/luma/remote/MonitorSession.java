@@ -12,7 +12,7 @@ import javax.net.ssl.*;
 final class MonitorSession implements AutoCloseable {
     interface Receiver {
         boolean video(MonitorWire.Packet packet) throws IOException;
-        default void heartbeat(){}
+        default void heartbeat() throws IOException {}
     }
     final String host, hostId, pin;
     final int port;
